@@ -323,7 +323,7 @@ export class StockService {
         throw new BadRequestException(
           reserved > 0
             ? `الكمية المتاحة من المنتج ${item.productName ?? ''} هي ${round3(Math.max(0, available))} فقط ` +
-              `(الرصيد ${round3(onHand)} منها ${round3(reserved)} محجوزة لفواتير مبيعات لم تُسلَّم بعد)، ولا يمكن ترحيل كمية ${quantity}.`
+              `(الرصيد ${round3(onHand)} منها ${round3(reserved)} محجوزة لفواتير مبيعات لم تُسلَّم أو لأوامر تصنيع قيد التنفيذ)، ولا يمكن ترحيل كمية ${quantity}.`
             : `الكمية المتاحة من المنتج ${item.productName ?? ''} هي ${round3(onHand)} فقط، ولا يمكن ترحيل كمية ${quantity}.`,
         );
       }

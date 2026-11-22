@@ -47,4 +47,13 @@ export class ManufacturingOrderComponent extends BaseEntity {
   /** quantity × unitCost — the component's contribution to the product cost. */
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   lineCost!: number;
+
+  /** Quantity held (soft-reserved) for this order since «بدء التنفيذ» — off the
+   *  warehouse's free stock until production issues it or the order is cancelled. */
+  @Column({ type: 'decimal', precision: 18, scale: 3, default: 0, transformer: numericTransformer })
+  reservedQuantity!: number;
+
+  /** Where that hold sits (so it is released exactly, even if the line is edited). */
+  @Column({ type: 'uuid', nullable: true })
+  reservedWarehouseId!: string | null;
 }

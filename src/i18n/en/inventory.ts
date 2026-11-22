@@ -6,8 +6,8 @@ export const inventory: Record<string, string> = {
   // ===== Stock =====
   'معرّف المخزن غير صالح': 'Invalid warehouse ID',
   'معرّف التصنيف غير صالح': 'Invalid category ID',
-  'الكمية المتاحة من المنتج {name} هي {available} فقط (الرصيد {onHand} منها {reserved} محجوزة لفواتير مبيعات لم تُسلَّم بعد)، ولا يمكن ترحيل كمية {qty}.':
-    'The available quantity of product {name} is only {available} (balance {onHand}, of which {reserved} is reserved for sales invoices not yet delivered), so a quantity of {qty} cannot be posted.',
+  'الكمية المتاحة من المنتج {name} هي {available} فقط (الرصيد {onHand} منها {reserved} محجوزة لفواتير مبيعات لم تُسلَّم أو لأوامر تصنيع قيد التنفيذ)، ولا يمكن ترحيل كمية {qty}.':
+    'The available quantity of product {name} is only {available} (balance {onHand}, of which {reserved} is reserved for undelivered sales invoices or manufacturing orders in progress), so a quantity of {qty} cannot be posted.',
   'الكمية المتاحة من المنتج {name} هي {available} فقط، ولا يمكن ترحيل كمية {qty}.':
     'The available quantity of product {name} is only {available}, so a quantity of {qty} cannot be posted.',
 
@@ -144,4 +144,5 @@ export const inventory: Record<string, string> = {
   "حدد العامل اللي نفّذ مرحلة «{name}» — أجرها {v} يتسجّل له": "Choose the worker who did stage «{name}» — its wage {v} is booked to him",
   "حساب أجور التصنيع المستحقة للعمال غير محدد في إعدادات المحاسبة": "The manufacturing wages payable account is not set in the accounting settings",
   "أجور مراحل منتهية مسجّلة على الكمية الحالية — تراجع عن المراحل المنتهية أولاً لتغيير الكمية": "Wages of finished stages are booked on the current quantity — undo the finished stages first to change it",
+  "حدد المخزن الذي يُصرف منه المكوّن «{name}» (لا يوجد له رصيد في أي مخزن) — المكوّنات تُحجز عند بدء التنفيذ": "Choose the warehouse component «{name}» is taken from (it has no stock in any warehouse) — components are reserved when execution starts",
 };

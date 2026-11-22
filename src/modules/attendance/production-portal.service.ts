@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Brackets, DataSource, In } from 'typeorm';
 import { Employee } from '../employee/entities/employee.entity';
+import { Warehouse } from '../warehouse/entities/warehouse.entity';
 import { ManufacturingOrder } from '../manufacturing/entities/manufacturing-order.entity';
 import { ManufacturingOrderStage } from '../manufacturing/entities/manufacturing-order-stage.entity';
 import { ManufacturingStage } from '../manufacturing/entities/manufacturing-stage.entity';
@@ -132,6 +133,10 @@ export class ProductionPortalService {
     const dates = this.showDates(e);
     const external = !!o.factorySupplierId;
     const stages = external ? [] : await this.stages.listForOrder(o.id);
+    const whIds = [...new Set((o.components ?? []).map((c) => c.reservedWarehouseId ?? c.warehouseId).filter((v): v is string => !!v))];
+    const warehouses = new Map(
+      (whIds.length ? await this.dataSource.getRepository(Warehouse).find({ where: { id: In(whIds) }, select: { id: true, name: true } }) : []).map((w) => [w.id, w.name]),
+    );
     return {
       id: o.id,
       orderNumber: o.orderNumber,
@@ -155,7 +160,11 @@ export class ProductionPortalService {
       // External-factory orders are read only here (starting one books the factory's fee).
       canMove: !external && OPEN.includes(o.status),
       canStart: !external && o.status === ManufacturingOrderStatus.NEW,
-      components: (o.components ?? []).map((c) => ({ name: c.componentProductName, quantity: Number(c.quantity) })),
+      // Where each material is held for the order (reserved at «بدء التنفيذ», issued at production).
+      components: (o.components ?? []).map((c) => {
+        const wid = c.reservedWarehouseId ?? c.warehouseId;
+        return { name: c.componentProductName, quantity: Number(c.quantity), reservedQuantity: Number(c.reservedQuantity) || 0, warehouseName: wid ? (warehouses.get(wid) ?? null) : null };
+      }),
       stages: stages.map((s) => ({
         id: s.id,
         stageName: s.stageName,

@@ -16,6 +16,8 @@ import { AccountingPeriod } from '../accounting-period/entities/accounting-perio
 import { SalesDeliveryItem } from '../sales-delivery/entities/sales-delivery-item.entity';
 import { SalesLineType } from '../sales-invoice/enums/sales-invoice.enum';
 import { StockLineInput, StockService } from '../stock/stock.service';
+import { WarehouseStock } from '../stock/entities/warehouse-stock.entity';
+import { Warehouse } from '../warehouse/entities/warehouse.entity';
 import { StockMovementType } from '../stock/enums/stock.enum';
 import { JournalEntryService, JournalLineInput } from '../journal-entry/journal-entry.service';
 import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
@@ -161,6 +163,10 @@ export class ManufacturingProductionService {
           );
         }
       }
+
+      // The components are held for this order from now on: still on hand, but no
+      // longer free for invoices / transfers / other orders. Production issues them.
+      await this.reserveComponentsWithin(order, manager);
 
       order.status = ManufacturingOrderStatus.IN_PROGRESS;
       order.startedAt = order.startedAt ?? new Date();
@@ -401,6 +407,9 @@ export class ManufacturingProductionService {
         }
       }
 
+      // The held components are free again.
+      await this.releaseComponentsWithin(order.id, manager);
+
       // Material bought straight onto the order still exists → into a warehouse at its cost.
       await this.releaseDirectMaterialsWithin(order, manager, {
         date: opts.date ?? todayIso(),
@@ -598,6 +607,10 @@ export class ManufacturingProductionService {
       if (order.quantity <= 0) throw new BadRequestException('كمية الإنتاج غير صالحة');
       // Internal production stages: the product goes to the warehouse only once all are done.
       await this.stages.assertAllDone(order.id, manager);
+
+      // The order's own hold is released first, so its components can be issued below
+      // (the issue still refuses stock reserved for invoices / other orders).
+      await this.releaseComponentsWithin(order.id, manager, order.components);
 
       // Components: an optional override at production time, else the stored BOM.
       const components = dto.components?.length
@@ -878,6 +891,92 @@ export class ManufacturingProductionService {
         relations: { components: true },
       }) as Promise<ManufacturingOrder>;
     });
+  }
+
+  // =========================================================
+  // COMPONENT RESERVATIONS — held from START until PRODUCE / CANCEL
+  // =========================================================
+  /**
+   * Hold each component line of the order in its warehouse (soft reservation:
+   * `reservedQuantity` on the balance — no movement, no entry). A line without a
+   * warehouse takes the one with the most FREE stock of it (the order's branch
+   * first) and keeps it, so production consumes from where it was held. Holding
+   * more than is free is allowed (material still to be bought), like invoices.
+   * `strict` = a line with no warehouse and no stock anywhere is refused; off →
+   * that line is just not held.
+   */
+  async reserveComponentsWithin(order: ManufacturingOrder, manager: EntityManager, opts: { strict?: boolean } = {}): Promise<void> {
+    const strict = opts.strict ?? true;
+    const repo = manager.getRepository(ManufacturingOrderComponent);
+    const rows = await repo.find({ where: { manufacturingOrderId: order.id } });
+    const changed: ManufacturingOrderComponent[] = [];
+    for (const c of rows) {
+      const quantity = round3(Number(c.quantity) || 0);
+      if (quantity <= 0 || (Number(c.reservedQuantity) || 0) > 0) continue;
+      let warehouseId = c.warehouseId ?? order.warehouseId ?? null;
+      if (!warehouseId) {
+        warehouseId = await this.freestWarehouseOf(c.componentProductId, order.branchId ?? null, manager);
+        if (warehouseId) c.warehouseId = warehouseId;
+      }
+      if (!warehouseId) {
+        if (!strict) continue;
+        throw new BadRequestException(
+          `حدد المخزن الذي يُصرف منه المكوّن «${c.componentProductName ?? ''}» (لا يوجد له رصيد في أي مخزن) — المكوّنات تُحجز عند بدء التنفيذ`,
+        );
+      }
+      await this.stockService.reserve([{ warehouseId, productId: c.componentProductId, productName: c.componentProductName ?? undefined, quantity }], manager);
+      c.reservedQuantity = quantity;
+      c.reservedWarehouseId = warehouseId;
+      changed.push(c);
+    }
+    if (changed.length) await repo.save(changed);
+  }
+
+  /**
+   * Release whatever the order's component lines hold. `rows` = already-loaded
+   * entities to update in place (so a later save of them keeps the release).
+   */
+  async releaseComponentsWithin(orderId: string, manager: EntityManager, rows?: ManufacturingOrderComponent[]): Promise<void> {
+    const repo = manager.getRepository(ManufacturingOrderComponent);
+    const list = rows ?? (await repo.find({ where: { manufacturingOrderId: orderId } }));
+    const changed: ManufacturingOrderComponent[] = [];
+    for (const c of list) {
+      const held = round3(Number(c.reservedQuantity) || 0);
+      if (held <= 0) continue;
+      if (c.reservedWarehouseId) {
+        await this.stockService.releaseReservation([{ warehouseId: c.reservedWarehouseId, productId: c.componentProductId, quantity: held }], manager);
+      }
+      c.reservedQuantity = 0;
+      c.reservedWarehouseId = null;
+      changed.push(c);
+    }
+    if (changed.length) await repo.save(changed);
+  }
+
+  /** Re-hold an in-progress order's components after its lines / quantities changed. */
+  async rereserveComponentsWithin(orderId: string, manager: EntityManager, opts: { strict?: boolean } = {}): Promise<void> {
+    const order = await manager.findOne(ManufacturingOrder, { where: { id: orderId } });
+    await this.releaseComponentsWithin(orderId, manager);
+    if (order?.status === ManufacturingOrderStatus.IN_PROGRESS) await this.reserveComponentsWithin(order, manager, opts);
+  }
+
+  /** The active warehouse with the most free stock of a product (the branch's own first). */
+  private async freestWarehouseOf(productId: string, branchId: string | null, manager: EntityManager): Promise<string | null> {
+    const qb = manager
+      .getRepository(WarehouseStock)
+      .createQueryBuilder('s')
+      .innerJoin(Warehouse, 'w', 'w.id = s.warehouseId AND w.isActive = 1')
+      .select('s.warehouseId', 'warehouseId')
+      .addSelect(branchId ? 'CASE WHEN w.branchId = :branchId THEN 0 ELSE 1 END' : '0', 'away')
+      .addSelect('s.quantity - s.reservedQuantity', 'free')
+      .where('s.productId = :productId', { productId })
+      .andWhere('s.quantity - s.reservedQuantity > 0')
+      .orderBy('away', 'ASC')
+      .addOrderBy('free', 'DESC')
+      .limit(1);
+    if (branchId) qb.setParameter('branchId', branchId);
+    const row = await qb.getRawOne<{ warehouseId: string }>();
+    return row?.warehouseId ?? null;
   }
 
   /** Replace the stored components with an at-production override. */

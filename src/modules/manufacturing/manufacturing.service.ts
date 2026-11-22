@@ -290,10 +290,14 @@ export class ManufacturingService {
     components: ManufacturingComponentDto[],
   ): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
+      // An order in progress holds its components → release the old lines' hold,
+      // and hold the new lines (same rules as «بدء التنفيذ»).
+      await this.production.releaseComponentsWithin(orderId, manager);
       await manager.getRepository(ManufacturingOrderComponent).delete({ manufacturingOrderId: orderId });
       const comps = await this.buildOrderComponents(productId, orderQuantity, components, manager);
       comps.forEach((c) => (c.manufacturingOrderId = orderId));
       if (comps.length) await manager.getRepository(ManufacturingOrderComponent).save(comps);
+      await this.production.rereserveComponentsWithin(orderId, manager);
     });
   }
 
