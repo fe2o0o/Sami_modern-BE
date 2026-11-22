@@ -1,3 +1,5 @@
+import { ManufacturingModule } from '../manufacturing/manufacturing.module';
+import { ProductionPortalService } from './production-portal.service';
 import { CompanyModule } from '../company/company.module';
 import { EmployeeModule } from '../employee/employee.module';
 import { MySalesService } from './my-sales.service';
@@ -40,11 +42,12 @@ import { PermissionController } from './permission.controller';
     CompanyModule, // Company Profile shown in the employee portal
     EmployeeModule, // EmployeeCommissionReportService → «مبيعاتي»
     HrModule, // AdvanceService: approved advance requests become employee advances
+    ManufacturingModule, // «التصنيع» in the portal: stage progress by the operations supervisor
     // Secrets are passed per call (the employee-app key is derived from jwt.secret).
     JwtModule.register({}),
   ],
   controllers: [AttendanceController, EmployeeAppController, EmployeePortalController, LeaveController, PermissionController],
-  providers: [AttendanceCalcService, AttendancePunchService, AttendanceService, EmployeeAppAuthService, EmployeeAppGuard, LeaveService, HrRequestService, PortalService, MySalesService, PermissionService],
+  providers: [AttendanceCalcService, AttendancePunchService, AttendanceService, EmployeeAppAuthService, EmployeeAppGuard, LeaveService, HrRequestService, PortalService, MySalesService, PermissionService, ProductionPortalService],
   exports: [AttendanceCalcService, AttendanceService],
 })
 export class AttendanceModule {}

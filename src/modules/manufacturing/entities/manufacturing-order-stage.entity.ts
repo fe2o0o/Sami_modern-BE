@@ -48,11 +48,18 @@ export class ManufacturingOrderStage extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   startedBy!: string | null;
 
+  /** Who started it when not an ERP user (e.g. «<employee> (بوابة الموظف)»). */
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  startedByLabel!: string | null;
+
   @Column({ type: 'datetime', nullable: true })
   completedAt!: Date | null;
 
   @Column({ type: 'uuid', nullable: true })
   completedBy!: string | null;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  completedByLabel!: string | null;
 
   @Column({ type: 'text', nullable: true })
   notes!: string | null;

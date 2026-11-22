@@ -109,3 +109,20 @@ export class AppListQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() categoryId?: string;
   @ApiPropertyOptional() @IsOptional() @QueryBool() @IsBoolean() inStock?: boolean;
 }
+
+/** «التصنيع» list filters. */
+export class ProductionListQueryDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) search?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @ApiPropertyOptional({ enum: ['open', 'new', 'in_progress', 'produced'] }) @IsOptional() @IsIn(['open', 'new', 'in_progress', 'produced']) status?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() stageId?: string;
+  @ApiPropertyOptional() @IsOptional() @QueryBool() @IsBoolean() late?: boolean;
+  @ApiPropertyOptional({ enum: ['all', 'internal', 'factory'] }) @IsOptional() @IsIn(['all', 'internal', 'factory']) kind?: string;
+}
+
+/** Start / finish / undo a stage from the portal (finish: the worker + rate per unit). */
+export class ProductionStageMoveDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000, { message: 'الملاحظة طويلة جداً' }) notes?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsUUID(undefined, { message: 'اختر العامل' }) employeeId?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsNumber({}, { message: 'سعر المرحلة يجب أن يكون رقماً' }) @Min(0, { message: 'سعر المرحلة لا يمكن أن يكون سالباً' }) unitWage?: number | null;
+}

@@ -186,7 +186,11 @@ export class ManufacturingStageService {
     const userIds = [...new Set(rows.flatMap((r) => [r.startedBy, r.completedBy]).filter((v): v is string => !!v))];
     const users = userIds.length ? await this.dataSource.getRepository(User).find({ where: { id: In(userIds) } }) : [];
     const name = new Map(users.map((u): [string, string] => [u.id, u.fullName]));
-    return rows.map((r) => ({ ...r, startedByName: r.startedBy ? name.get(r.startedBy) ?? null : null, completedByName: r.completedBy ? name.get(r.completedBy) ?? null : null }));
+    return rows.map((r) => ({
+      ...r,
+      startedByName: r.startedByLabel ?? (r.startedBy ? name.get(r.startedBy) ?? null : null),
+      completedByName: r.completedByLabel ?? (r.completedBy ? name.get(r.completedBy) ?? null : null),
+    }));
   }
 
   // =========================================================
@@ -212,6 +216,20 @@ export class ManufacturingStageService {
     return this.move(orderId, stageRowId, 'undo', notes, actorId, branchScope);
   }
 
+  /** The employee portal («التصنيع»): same rules, the mover recorded by name. */
+  async moveFromPortal(
+    orderId: string,
+    stageRowId: string,
+    action: 'start' | 'complete' | 'undo',
+    notes: string | null | undefined,
+    actorId: string | undefined,
+    actorLabel: string,
+    branchScope: BranchScope,
+    wage: { employeeId?: string | null; unitWage?: number | null } = {},
+  ) {
+    return this.move(orderId, stageRowId, action, notes, actorId, branchScope, wage, actorLabel);
+  }
+
   private async move(
     orderId: string,
     stageRowId: string,
@@ -220,6 +238,7 @@ export class ManufacturingStageService {
     actorId: string | undefined,
     branchScope: BranchScope,
     wage: { employeeId?: string | null; unitWage?: number | null } = {},
+    actorLabel: string | null = null,
   ) {
     return this.dataSource.transaction(async (manager) => {
       const order = await manager.getRepository(ManufacturingOrder).findOne({ where: { id: orderId }, lock: { mode: 'pessimistic_write' } });
@@ -247,6 +266,7 @@ export class ManufacturingStageService {
           stage.status = OrderStageStatus.IN_PROGRESS;
           stage.startedAt = now;
           stage.startedBy = actorId ?? null;
+          stage.startedByLabel = actorLabel;
         }
         if (action === 'complete') {
           if (wage.employeeId !== undefined) stage.employeeId = wage.employeeId ?? null;
@@ -254,6 +274,7 @@ export class ManufacturingStageService {
           stage.status = OrderStageStatus.DONE;
           stage.completedAt = now;
           stage.completedBy = actorId ?? null;
+          stage.completedByLabel = actorLabel;
           await this.bookWage(order, stage, actorId, manager);
         }
       } else {
@@ -268,10 +289,12 @@ export class ManufacturingStageService {
           stage.status = OrderStageStatus.IN_PROGRESS;
           stage.completedAt = null;
           stage.completedBy = null;
+          stage.completedByLabel = null;
         } else {
           stage.status = OrderStageStatus.PENDING;
           stage.startedAt = null;
           stage.startedBy = null;
+          stage.startedByLabel = null;
         }
       }
       if (notes !== undefined && notes !== null && notes.trim()) {
