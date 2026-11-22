@@ -7,6 +7,7 @@ import { JournalEntryLine } from '../journal-entry/entities/journal-entry-line.e
 import { JournalEntryService } from '../journal-entry/journal-entry.service';
 import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 import { ManufacturingOrderStage } from '../manufacturing/entities/manufacturing-order-stage.entity';
+import { ManufacturingOrderStageWorker } from '../manufacturing/entities/manufacturing-order-stage-worker.entity';
 import { ManufacturingOrder } from '../manufacturing/entities/manufacturing-order.entity';
 import { SequenceService } from '../sequence/sequence.service';
 import { HrMovementStatus } from './enums/advance.enum';
@@ -93,22 +94,24 @@ export class ManufacturingWageService {
     const employee = await this.dataSource.getRepository(Employee).findOne({ where: { id: employeeId } });
     if (!employee) throw new NotFoundException('لم يتم العثور على الموظف');
     const owed = await this.owed(employeeId, this.dataSource.manager);
+    // A stage may have several workers: this employee's own rate and booked share.
     const stages = await this.dataSource
-      .getRepository(ManufacturingOrderStage)
-      .createQueryBuilder('s')
+      .getRepository(ManufacturingOrderStageWorker)
+      .createQueryBuilder('w')
+      .innerJoin(ManufacturingOrderStage, 's', 's.id = w.orderStageId')
       .innerJoin(ManufacturingOrder, 'o', 'o.id = s.manufacturingOrderId')
       .select([
         's.id AS id',
         's.stageName AS stageName',
-        's.unitWage AS unitWage',
-        's.wageAmount AS wageAmount',
+        'w.unitWage AS unitWage',
+        'w.wageAmount AS wageAmount',
         's.completedAt AS completedAt',
         'o.id AS orderId',
         'o.orderNumber AS orderNumber',
         'o.productName AS productName',
         'o.quantity AS quantity',
       ])
-      .where('s.employeeId = :e', { e: employeeId })
+      .where('w.employeeId = :e', { e: employeeId })
       .andWhere('s.wageJournalEntryId IS NOT NULL')
       .orderBy('s.completedAt', 'DESC')
       .limit(200)

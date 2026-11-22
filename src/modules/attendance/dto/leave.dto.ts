@@ -3,7 +3,8 @@ import { Transform, Type } from 'class-transformer';
 
 /** Query-string boolean ("false" must stay false). */
 const QueryBool = () => Transform(({ obj, key }) => obj[key] === true || obj[key] === 'true' || obj[key] === '1');
-import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { StageWorkerDto } from '../../manufacturing/dto/manufacturing-stage.dto';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { HrRequestStatus, HrRequestType, LeaveRequestStatus } from '../attendance.enum';
 
@@ -125,4 +126,6 @@ export class ProductionStageMoveDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000, { message: 'الملاحظة طويلة جداً' }) notes?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsUUID(undefined, { message: 'اختر العامل' }) employeeId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsNumber({}, { message: 'سعر المرحلة يجب أن يكون رقماً' }) @Min(0, { message: 'سعر المرحلة لا يمكن أن يكون سالباً' }) unitWage?: number | null;
+  /** The stage's workers, each with his rate (the stage rate = their sum). */
+  @ApiPropertyOptional({ type: [StageWorkerDto] }) @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => StageWorkerDto) workers?: StageWorkerDto[];
 }

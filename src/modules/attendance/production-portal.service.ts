@@ -181,6 +181,7 @@ export class ProductionPortalService {
         unitWage: s.unitWage === null ? null : Number(s.unitWage),
         wageAmount: Number(s.wageAmount) || 0,
         wageBooked: !!s.wageJournalEntryId,
+        workers: s.workers,
       })),
     };
   }
@@ -206,16 +207,24 @@ export class ProductionPortalService {
     return this.detail(e, id);
   }
 
-  async move(e: Employee, id: string, stageRowId: string, action: 'start' | 'complete' | 'undo', body: { notes?: string | null; employeeId?: string | null; unitWage?: number | null }) {
+  async move(
+    e: Employee,
+    id: string,
+    stageRowId: string,
+    action: 'start' | 'complete' | 'undo',
+    body: { notes?: string | null; employeeId?: string | null; unitWage?: number | null; workers?: { employeeId: string; unitWage: number }[] },
+  ) {
     const o = await this.load(e, id);
     if (o.factorySupplierId) throw new BadRequestException('مراحل التصنيع للتصنيع الداخلي فقط — الأمر لدى مصنع خارجي');
     const { actorId, label } = this.actor(e);
     const scope = await this.scope(e);
-    if (action === 'complete' && body.employeeId) {
-      const ok = await this.dataSource.getRepository(Employee).count({ where: { id: In([body.employeeId]) } });
-      if (!ok) throw new BadRequestException('العامل غير موجود');
+    if (action === 'complete') {
+      const ids = [...new Set([...(body.workers ?? []).map((w) => w.employeeId), ...(body.employeeId ? [body.employeeId] : [])])];
+      if (ids.length && (await this.dataSource.getRepository(Employee).count({ where: { id: In(ids) } })) !== ids.length) {
+        throw new BadRequestException('العامل غير موجود');
+      }
     }
-    await this.stages.moveFromPortal(o.id, stageRowId, action, body.notes, actorId, label, scope, action === 'complete' ? { employeeId: body.employeeId, unitWage: body.unitWage } : {});
+    await this.stages.moveFromPortal(o.id, stageRowId, action, body.notes, actorId, label, scope, action === 'complete' ? { employeeId: body.employeeId, unitWage: body.unitWage, workers: body.workers } : {});
     return this.detail(e, id);
   }
 }

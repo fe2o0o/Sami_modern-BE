@@ -4,6 +4,7 @@ import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { BranchScope, isWithinBranchScope } from '../../common/utils/branch-scope.util';
 import { ManufacturingStage } from './entities/manufacturing-stage.entity';
 import { ManufacturingOrderStage, OrderStageStatus } from './entities/manufacturing-order-stage.entity';
+import { ManufacturingOrderStageWorker } from './entities/manufacturing-order-stage-worker.entity';
 import { ManufacturingOrder } from './entities/manufacturing-order.entity';
 import { ManufacturingOrderStatus } from './enums/manufacturing.enum';
 import { ProductStage } from '../product/entities/product-stage.entity';
@@ -21,6 +22,20 @@ import { applyEffectiveAccounts, missingAccountMessage } from '../product/produc
 import { businessToday } from '../../common/utils/business-date.util';
 
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+
+/** A stage worker as entered: the employee + his rate per unit. */
+export interface StageWorkerInput {
+  employeeId: string;
+  unitWage: number;
+}
+/** What «إنهاء» / the editor may send about who did the stage. */
+export interface StageWageInput {
+  /** Legacy single worker. */
+  employeeId?: string | null;
+  unitWage?: number | null;
+  /** Several workers, each with his rate (the stage rate = their sum). */
+  workers?: StageWorkerInput[];
+}
 
 /** Orders whose product can still move through its stages. */
 const PROGRESS_STATUSES = [ManufacturingOrderStatus.NEW, ManufacturingOrderStatus.IN_PROGRESS];
@@ -86,6 +101,7 @@ export class ManufacturingStageService {
   // =========================================================
   /** Copy the product's route onto a new internal order (joins the caller's transaction). */
   async copyFromProduct(order: ManufacturingOrder, manager: EntityManager): Promise<void> {
+    await manager.getRepository(ManufacturingOrderStageWorker).delete({ manufacturingOrderId: order.id });
     await manager.getRepository(ManufacturingOrderStage).delete({ manufacturingOrderId: order.id });
     const product = await manager.getRepository(Product).findOne({ where: { id: order.productId } });
     const route = order.factorySupplierId
@@ -134,13 +150,15 @@ export class ManufacturingStageService {
     if (masters.length !== masterIds.length) throw new BadRequestException('إحدى مراحل التصنيع غير موجودة');
     if (masterIds.length !== lines.length) throw new BadRequestException('المرحلة مكررة في أمر التصنيع');
 
-    const empIds = [...new Set(lines.map((l) => l.employeeId).filter((v): v is string => !!v))];
-    const emps = empIds.length ? await manager.getRepository(Employee).find({ where: { id: In(empIds) } }) : [];
-    const empName = new Map(emps.map((e): [string, string] => [e.id, e.name]));
-    if (emps.length !== empIds.length) throw new BadRequestException('العامل غير موجود');
+    const workerRepo = manager.getRepository(ManufacturingOrderStageWorker);
+    const currentWorkers = current.length ? await workerRepo.find({ where: { orderStageId: In(current.map((s) => s.id)) } }) : [];
 
     const removed = current.filter((s) => !kept.has(s.id)).map((s) => s.id);
-    if (removed.length) await repo.delete({ manufacturingOrderId: order.id, id: In(removed) });
+    if (removed.length) {
+      await workerRepo.delete({ orderStageId: In(removed) });
+      await repo.delete({ manufacturingOrderId: order.id, id: In(removed) });
+    }
+    const nextWorkers: Array<StageWorkerInput[] | undefined> = [];
     const rows = lines.map((l, i) => {
       const existing = l.id ? byId.get(l.id) : undefined;
       if (l.id && !existing) throw new BadRequestException('سطر مرحلة غير موجود في هذا الأمر');
@@ -152,19 +170,88 @@ export class ManufacturingStageService {
       row.stageName = existing && existing.status !== OrderStageStatus.PENDING ? existing.stageName : masterById.get(l.stageId)!.name;
       row.sequence = i + 1;
       row.expectedDays = l.expectedDays ?? null;
-      // Worker + wage: free until the wage is booked (stage done), then locked.
-      const nextEmp = l.employeeId !== undefined ? l.employeeId ?? null : row.employeeId ?? null;
-      const nextWage = l.unitWage !== undefined ? (l.unitWage === null ? null : round2(l.unitWage)) : row.unitWage ?? null;
-      if (existing?.wageJournalEntryId && (nextEmp !== existing.employeeId || round2(Number(nextWage) || 0) !== round2(Number(existing.unitWage) || 0))) {
-        throw new BadRequestException(`مرحلة «${existing.stageName}» تمت وأجرها مسجّل للعامل — تراجع عنها أولاً لتغيير العامل أو السعر`);
-      }
-      row.employeeId = nextEmp;
-      row.employeeName = nextEmp ? empName.get(nextEmp) ?? row.employeeName ?? null : null;
+      // Workers + rates: free until the wage is booked (stage done), then locked.
+      const had = existing ? currentWorkers.filter((w) => w.orderStageId === existing.id) : [];
+      const workers = this.workersFrom(l, row.unitWage ?? null);
+      const nextWage = workers?.length
+        ? round2(workers.reduce((s, w) => s + round2(w.unitWage), 0))
+        : workers === undefined && had.length
+          ? row.unitWage ?? null
+          : l.unitWage !== undefined ? (l.unitWage === null ? null : round2(l.unitWage)) : row.unitWage ?? null;
+      if (existing?.wageJournalEntryId) {
+        const same = workers === undefined || this.sameWorkers(had, workers);
+        if (!same || round2(Number(nextWage) || 0) !== round2(Number(existing.unitWage) || 0)) {
+          throw new BadRequestException(`مرحلة «${existing.stageName}» تمت وأجرها مسجّل للعامل — تراجع عنها أولاً لتغيير العامل أو السعر`);
+        }
+        nextWorkers.push(undefined);
+      } else nextWorkers.push(workers);
       row.unitWage = nextWage;
       return row;
     });
     if (rows.length) await repo.save(rows);
+    for (let i = 0; i < rows.length; i++) {
+      const w = nextWorkers[i];
+      if (w !== undefined) await this.setWorkers(rows[i], w, manager);
+    }
+    if (rows.length) await repo.save(rows);
     await this.refreshSummary(order.id, manager);
+  }
+
+  /** The workers a line / «إنهاء» sends: the list, a legacy single worker, or undefined (unchanged). */
+  private workersFrom(input: StageWageInput, currentRate: number | null): StageWorkerInput[] | undefined {
+    if (input.workers !== undefined && input.workers !== null) {
+      return input.workers.map((w) => ({ employeeId: w.employeeId, unitWage: round2(Number(w.unitWage) || 0) }));
+    }
+    if (input.employeeId !== undefined) {
+      return input.employeeId ? [{ employeeId: input.employeeId, unitWage: round2(Number(input.unitWage ?? currentRate) || 0) }] : [];
+    }
+    return undefined;
+  }
+
+  private sameWorkers(had: ManufacturingOrderStageWorker[], next: StageWorkerInput[]): boolean {
+    const key = (xs: { employeeId: string; unitWage: number }[]) => xs.map((w) => `${w.employeeId}:${round2(Number(w.unitWage) || 0)}`).sort().join('|');
+    return key(had) === key(next);
+  }
+
+  /**
+   * Replace a stage's workers. The stage rate becomes the sum of their rates
+   * (an empty list keeps the planned rate); employeeName shows them all.
+   */
+  private async setWorkers(stage: ManufacturingOrderStage, list: StageWorkerInput[], manager: EntityManager): Promise<void> {
+    const ids = list.map((w) => w.employeeId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException(`العامل مكرر في مرحلة «${stage.stageName}»`);
+    const emps = ids.length ? await manager.getRepository(Employee).find({ where: { id: In(ids) } }) : [];
+    if (emps.length !== ids.length) throw new BadRequestException('العامل غير موجود');
+    const name = new Map(emps.map((e): [string, string] => [e.id, e.name]));
+    const repo = manager.getRepository(ManufacturingOrderStageWorker);
+    await repo.delete({ orderStageId: stage.id });
+    if (list.length) {
+      await repo.save(
+        list.map((w) =>
+          repo.create({
+            orderStageId: stage.id,
+            manufacturingOrderId: stage.manufacturingOrderId,
+            employeeId: w.employeeId,
+            employeeName: name.get(w.employeeId) ?? null,
+            unitWage: round2(w.unitWage),
+            wageAmount: 0,
+          }),
+        ),
+      );
+      stage.unitWage = round2(list.reduce((s, w) => s + round2(w.unitWage), 0));
+    }
+    stage.employeeId = list[0]?.employeeId ?? null;
+    stage.employeeName = list.length ? list.map((w) => name.get(w.employeeId) ?? '').filter(Boolean).join('، ') : null;
+  }
+
+  /** Workers of the given order stages, grouped by stage. */
+  async workersOf(stageIds: string[], manager: EntityManager = this.dataSource.manager): Promise<Map<string, ManufacturingOrderStageWorker[]>> {
+    const rows = stageIds.length
+      ? await manager.getRepository(ManufacturingOrderStageWorker).find({ where: { orderStageId: In(stageIds) }, order: { createdAt: 'ASC' } })
+      : [];
+    const map = new Map<string, ManufacturingOrderStageWorker[]>();
+    for (const r of rows) map.set(r.orderStageId, [...(map.get(r.orderStageId) ?? []), r]);
+    return map;
   }
 
   /** The order went to a factory: drop its (unstarted) stages. Back in-house: copy the route. */
@@ -172,6 +259,7 @@ export class ManufacturingStageService {
     if (order.factorySupplierId) {
       const started = await manager.getRepository(ManufacturingOrderStage).count({ where: { manufacturingOrderId: order.id, status: In([OrderStageStatus.IN_PROGRESS, OrderStageStatus.DONE]) } });
       if (started) throw new BadRequestException('بدأت مراحل التصنيع الداخلي لهذا الأمر — لا يمكن تحويله لمصنع خارجي');
+      await manager.getRepository(ManufacturingOrderStageWorker).delete({ manufacturingOrderId: order.id });
       await manager.getRepository(ManufacturingOrderStage).delete({ manufacturingOrderId: order.id });
       await this.refreshSummary(order.id, manager);
     } else {
@@ -181,13 +269,15 @@ export class ManufacturingStageService {
   }
 
   /** An order's stages with who moved them, for the details page. */
-  async listForOrder(orderId: string): Promise<Array<ManufacturingOrderStage & { startedByName: string | null; completedByName: string | null }>> {
+  async listForOrder(orderId: string): Promise<Array<ManufacturingOrderStage & { startedByName: string | null; completedByName: string | null; workers: { employeeId: string; employeeName: string | null; unitWage: number; wageAmount: number }[] }>> {
     const rows = await this.dataSource.getRepository(ManufacturingOrderStage).find({ where: { manufacturingOrderId: orderId }, order: { sequence: 'ASC' } });
     const userIds = [...new Set(rows.flatMap((r) => [r.startedBy, r.completedBy]).filter((v): v is string => !!v))];
     const users = userIds.length ? await this.dataSource.getRepository(User).find({ where: { id: In(userIds) } }) : [];
     const name = new Map(users.map((u): [string, string] => [u.id, u.fullName]));
+    const workers = await this.workersOf(rows.map((r) => r.id));
     return rows.map((r) => ({
       ...r,
+      workers: (workers.get(r.id) ?? []).map((w) => ({ employeeId: w.employeeId, employeeName: w.employeeName, unitWage: Number(w.unitWage) || 0, wageAmount: Number(w.wageAmount) || 0 })),
       startedByName: r.startedByLabel ?? (r.startedBy ? name.get(r.startedBy) ?? null : null),
       completedByName: r.completedByLabel ?? (r.completedBy ? name.get(r.completedBy) ?? null : null),
     }));
@@ -206,7 +296,7 @@ export class ManufacturingStageService {
     notes: string | null | undefined,
     actorId?: string,
     branchScope: BranchScope = null,
-    wage: { employeeId?: string | null; unitWage?: number | null } = {},
+    wage: StageWageInput = {},
   ) {
     return this.move(orderId, stageRowId, 'complete', notes, actorId, branchScope, wage);
   }
@@ -225,7 +315,7 @@ export class ManufacturingStageService {
     actorId: string | undefined,
     actorLabel: string,
     branchScope: BranchScope,
-    wage: { employeeId?: string | null; unitWage?: number | null } = {},
+    wage: StageWageInput = {},
   ) {
     return this.move(orderId, stageRowId, action, notes, actorId, branchScope, wage, actorLabel);
   }
@@ -237,7 +327,7 @@ export class ManufacturingStageService {
     notes: string | null | undefined,
     actorId: string | undefined,
     branchScope: BranchScope,
-    wage: { employeeId?: string | null; unitWage?: number | null } = {},
+    wage: StageWageInput = {},
     actorLabel: string | null = null,
   ) {
     return this.dataSource.transaction(async (manager) => {
@@ -269,8 +359,15 @@ export class ManufacturingStageService {
           stage.startedByLabel = actorLabel;
         }
         if (action === 'complete') {
-          if (wage.employeeId !== undefined) stage.employeeId = wage.employeeId ?? null;
-          if (wage.unitWage !== undefined) stage.unitWage = wage.unitWage === null ? null : round2(wage.unitWage);
+          // Who did it (replaces the order's list when sent). Only a rate → the single
+          // worker's rate, or the stage's planned rate when it has no workers yet.
+          let workers = this.workersFrom(wage, stage.unitWage ?? null);
+          if (workers === undefined && wage.unitWage !== undefined) {
+            const had = (await this.workersOf([stage.id], manager)).get(stage.id) ?? [];
+            if (had.length === 1) workers = [{ employeeId: had[0].employeeId, unitWage: round2(Number(wage.unitWage) || 0) }];
+            else if (!had.length) stage.unitWage = wage.unitWage === null ? null : round2(wage.unitWage);
+          }
+          if (workers !== undefined) await this.setWorkers(stage, workers, manager);
           stage.status = OrderStageStatus.DONE;
           stage.completedAt = now;
           stage.completedBy = actorId ?? null;
@@ -317,14 +414,15 @@ export class ManufacturingStageService {
    * Nothing is booked for a 0 wage or an external-factory order.
    */
   private async bookWage(order: ManufacturingOrder, stage: ManufacturingOrderStage, actorId: string | undefined, manager: EntityManager): Promise<void> {
-    const amount = round2((Number(stage.unitWage) || 0) * (Number(order.quantity) || 0));
+    const qty = Number(order.quantity) || 0;
+    const workerRepo = manager.getRepository(ManufacturingOrderStageWorker);
+    const workers = (await this.workersOf([stage.id], manager)).get(stage.id) ?? [];
+    for (const w of workers) w.wageAmount = round2((Number(w.unitWage) || 0) * qty);
+    const amount = workers.length ? round2(workers.reduce((s, w) => s + w.wageAmount, 0)) : round2((Number(stage.unitWage) || 0) * qty);
     stage.wageAmount = 0;
     stage.wageJournalEntryId = null;
     if (order.factorySupplierId || amount <= 0) return;
-    if (!stage.employeeId) throw new BadRequestException(`حدد العامل اللي نفّذ مرحلة «${stage.stageName}» — أجرها ${amount} يتسجّل له`);
-    const employee = await manager.getRepository(Employee).findOne({ where: { id: stage.employeeId } });
-    if (!employee) throw new BadRequestException('العامل غير موجود');
-    stage.employeeName = employee.name;
+    if (!workers.length) throw new BadRequestException(`حدد العامل اللي نفّذ مرحلة «${stage.stageName}» — أجرها ${amount} يتسجّل له`);
     const settings = await manager.getRepository(AccountingSetting).findOne({ where: {} });
     if (!settings?.manufacturingWagesPayableAccountId) {
       throw new BadRequestException('حساب أجور التصنيع المستحقة للعمال غير محدد في إعدادات المحاسبة');
@@ -338,7 +436,7 @@ export class ManufacturingStageService {
     const date = businessToday();
     const { fiscalYear, period } = await this.postingContext(date, manager);
     const ref = `أمر تصنيع ${order.orderNumber ?? ''}`;
-    const what = `أجر مرحلة «${stage.stageName}» — ${employee.name} (${Number(stage.unitWage)} × ${Number(order.quantity)})`;
+    const what = `أجر مرحلة «${stage.stageName}» — ${workers.map((w) => w.employeeName ?? '').join('، ')} (${Number(stage.unitWage)} × ${qty})`;
     const je = await this.journals.createSystemJournalEntry(
       {
         sourceType: JournalSourceType.MANUFACTURING,
@@ -351,7 +449,16 @@ export class ManufacturingStageService {
         description: `${what} — ${ref} — ${order.productName ?? ''}`,
         lines: [
           { accountId: costAcc, debit: amount, credit: 0, productId: order.productId, description: `تحميل ${what} على تكلفة ${order.productName ?? 'المنتج'} — ${ref}` },
-          { accountId: settings.manufacturingWagesPayableAccountId, debit: 0, credit: amount, employeeId: employee.id, description: `${what} مستحق للعامل — ${ref}` },
+          // One credit per worker: his rate × quantity, on his own subledger.
+          ...workers
+            .filter((w) => w.wageAmount > 0)
+            .map((w) => ({
+              accountId: settings.manufacturingWagesPayableAccountId!,
+              debit: 0,
+              credit: w.wageAmount,
+              employeeId: w.employeeId,
+              description: `أجر مرحلة «${stage.stageName}» مستحق للعامل ${w.employeeName ?? ''} (${Number(w.unitWage)} × ${qty}) — ${ref}`,
+            })),
         ],
         actorId: actorId ?? null,
       },
@@ -359,6 +466,7 @@ export class ManufacturingStageService {
     );
     stage.wageAmount = amount;
     stage.wageJournalEntryId = je.id;
+    await workerRepo.save(workers);
   }
 
   /** Undo a booked stage wage (opposite entry, employee kept). */
@@ -397,6 +505,7 @@ export class ManufacturingStageService {
     }
     stage.wageAmount = 0;
     stage.wageJournalEntryId = null;
+    await manager.getRepository(ManufacturingOrderStageWorker).update({ orderStageId: stage.id }, { wageAmount: 0 });
   }
 
   /** Wages booked on the order's stages (part of its production cost). */
@@ -424,6 +533,7 @@ export class ManufacturingStageService {
    */
   async clearBookedWages(orderId: string, manager: EntityManager): Promise<void> {
     await manager.getRepository(ManufacturingOrderStage).update({ manufacturingOrderId: orderId }, { wageJournalEntryId: null, wageAmount: 0 });
+    await manager.getRepository(ManufacturingOrderStageWorker).update({ manufacturingOrderId: orderId }, { wageAmount: 0 });
   }
 
   private async postingContext(date: string, manager: EntityManager): Promise<{ fiscalYear: FiscalYear; period: AccountingPeriod }> {

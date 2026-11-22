@@ -145,4 +145,7 @@ export const inventory: Record<string, string> = {
   "حساب أجور التصنيع المستحقة للعمال غير محدد في إعدادات المحاسبة": "The manufacturing wages payable account is not set in the accounting settings",
   "أجور مراحل منتهية مسجّلة على الكمية الحالية — تراجع عن المراحل المنتهية أولاً لتغيير الكمية": "Wages of finished stages are booked on the current quantity — undo the finished stages first to change it",
   "حدد المخزن الذي يُصرف منه المكوّن «{name}» (لا يوجد له رصيد في أي مخزن) — المكوّنات تُحجز عند بدء التنفيذ": "Choose the warehouse component «{name}» is taken from (it has no stock in any warehouse) — components are reserved when execution starts",
+  "العامل مكرر في مرحلة «{name}»": "The worker is repeated on stage «{name}»",
+  "سعر العامل يجب أن يكون رقماً": "The worker's rate must be a number",
+  "سعر العامل لا يمكن أن يكون سالباً": "The worker's rate cannot be negative",
 };

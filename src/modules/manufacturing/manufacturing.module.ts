@@ -9,6 +9,7 @@ import { ManufacturingStageController } from './manufacturing-stage.controller';
 import { ManufacturingStageService } from './manufacturing-stage.service';
 import { ManufacturingStage } from './entities/manufacturing-stage.entity';
 import { ManufacturingOrderStage } from './entities/manufacturing-order-stage.entity';
+import { ManufacturingOrderStageWorker } from './entities/manufacturing-order-stage-worker.entity';
 import { ProductStage } from '../product/entities/product-stage.entity';
 import { Product } from '../product/entities/product.entity';
 import { ProductComponent } from '../product/entities/product-component.entity';
@@ -34,6 +35,7 @@ import { SupplierModule } from '../supplier/supplier.module';
       ManufacturingOrderComponent,
       ManufacturingStage,
       ManufacturingOrderStage,
+      ManufacturingOrderStageWorker,
       ProductStage,
       Product,
       ProductComponent,
