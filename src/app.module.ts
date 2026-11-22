@@ -50,6 +50,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AiModule } from './modules/ai/ai.module';
 import { ExcelModule } from './common/excel/excel.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
+import { NotificationModule } from './modules/notification/notification.module';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { AttendanceModule } from './modules/attendance/attendance.module';
     LoggerModule,
     DatabaseModule,
     PermissionsModule,
+    NotificationModule,
     RoleModule,
     UserModule,
     AuthModule,

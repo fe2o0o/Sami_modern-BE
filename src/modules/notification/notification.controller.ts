@@ -1,0 +1,69 @@
+import {
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { NotificationService } from './notification.service';
+import { NotificationQueryDto } from './dto/notification-query.dto';
+
+/**
+ * The signed-in user's own inbox. No permission keys — every authenticated
+ * user may read/clear their own notifications (rows are filtered by userId).
+ */
+@ApiTags('Notifications')
+@ApiBearerAuth('access-token')
+@Controller('notifications')
+export class NotificationController {
+  constructor(private readonly service: NotificationService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'إشعاراتي' })
+  findMine(
+    @CurrentUser('userId') userId: string,
+    @Query() q: NotificationQueryDto,
+  ) {
+    return this.service.findMine(userId, q);
+  }
+
+  @Get('unread-count')
+  @ApiOperation({ summary: 'عدد الإشعارات غير المقروءة' })
+  unreadCount(@CurrentUser('userId') userId: string) {
+    return this.service.unreadCount(userId);
+  }
+
+  @Patch('read-all')
+  @ApiOperation({ summary: 'تعليم كل الإشعارات كمقروءة' })
+  markAllRead(@CurrentUser('userId') userId: string) {
+    return this.service.markAllRead(userId);
+  }
+
+  @Delete('read')
+  @ApiOperation({ summary: 'حذف الإشعارات المقروءة' })
+  removeRead(@CurrentUser('userId') userId: string) {
+    return this.service.removeRead(userId);
+  }
+
+  @Patch(':id/read')
+  @ApiOperation({ summary: 'تعليم إشعار كمقروء' })
+  markRead(
+    @CurrentUser('userId') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.markRead(userId, id);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'حذف إشعار' })
+  remove(
+    @CurrentUser('userId') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.remove(userId, id);
+  }
+}

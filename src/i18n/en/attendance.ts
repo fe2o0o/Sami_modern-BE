@@ -21,6 +21,7 @@ export const attendance: Record<string, string> = {
   // employee setup
   'تم حفظ إعدادات حضور الموظف': 'Employee attendance settings saved',
   'لم يتم العثور على الموظف': 'Employee not found',
+  'لم يتم العثور على الإشعار': 'Notification not found',
   'الوردية غير موجودة': 'Shift not found',
   'سجّل رقم موبايل الموظف في ملفه أولاً — به يدخل على التطبيق': 'Add the employee’s mobile number to their file first — it is their app sign-in',
   'حدّد رمز الدخول (PIN) للموظف': 'Set the employee’s sign-in PIN',
