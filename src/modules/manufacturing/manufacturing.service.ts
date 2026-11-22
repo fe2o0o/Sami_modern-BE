@@ -174,7 +174,8 @@ export class ManufacturingService {
           // A branch-restricted user's documents are forced onto their own branch.
           branchId: resolveWriteBranch(branchScope, dto.branchId),
           fiscalYearId: fiscalYear.id,
-          manufacturingFee: dto.manufacturingFee ?? 0,
+          // In-house orders carry no fee — their cost is components + workers' wages.
+          manufacturingFee: dto.factorySupplierId ? dto.manufacturingFee ?? 0 : 0,
           factorySupplierId: dto.factorySupplierId ?? null,
           factorySupplierName: await this.supplierName(dto.factorySupplierId ?? null, manager),
           notes: dto.notes ?? null,
@@ -231,6 +232,9 @@ export class ManufacturingService {
         throw new BadRequestException('المورّد مُرحّلة عليه الرسوم بالفعل ولا يمكن تغييره بعد بدء التنفيذ');
       }
     }
+    if (dto.quantity !== undefined && Number(dto.quantity) !== Number(current.quantity) && (await this.stages.hasBookedWages(order.id))) {
+      throw new BadRequestException('أجور مراحل منتهية مسجّلة على الكمية الحالية — تراجع عن المراحل المنتهية أولاً لتغيير الكمية');
+    }
     if (dto.quantity !== undefined) order.quantity = dto.quantity;
     if (dto.orderDate) order.orderDate = dto.orderDate;
     if (dto.deliveryDate !== undefined) order.deliveryDate = dto.deliveryDate ?? null;
@@ -243,6 +247,8 @@ export class ManufacturingService {
       order.factorySupplierId = dto.factorySupplierId ?? null;
       order.factorySupplierName = await this.supplierName(order.factorySupplierId, this.orderRepository.manager);
     }
+    // In-house: no fee (an older order whose fee was already booked keeps it).
+    if (!order.factorySupplierId && !order.feeJournalEntryId) order.manufacturingFee = 0;
     // A branch-restricted user cannot move a document to another branch.
     if (branchScope !== null) order.branchId = resolveWriteBranch(branchScope, order.branchId);
     else if (dto.branchId !== undefined) order.branchId = dto.branchId ?? null;
@@ -270,7 +276,7 @@ export class ManufacturingService {
       await this.replaceComponents(order.id, order.productId, order.quantity, dto.components);
     }
     // Components / quantity / fee changed → the invoice line's cost follows the order.
-    if (dto.components || dto.quantity !== undefined || dto.manufacturingFee !== undefined) {
+    if (dto.components || dto.stages || dto.quantity !== undefined || dto.manufacturingFee !== undefined) {
       await this.production.syncEstimateAfterEdit(order.id, actorId);
     }
     return saved;
@@ -634,7 +640,7 @@ export class ManufacturingService {
         specifications: input.specifications,
         factorySupplierId: input.factorySupplierId ?? null,
         factorySupplierName: await this.supplierName(input.factorySupplierId ?? null, manager),
-        manufacturingFee: round2(input.manufacturingFee ?? 0),
+        manufacturingFee: input.factorySupplierId ? round2(input.manufacturingFee ?? 0) : 0,
         status: ManufacturingOrderStatus.NEW,
         branchId: input.branchId,
         fiscalYearId: fiscalYear.id,

@@ -160,6 +160,12 @@ export const SETTING_ACCOUNT_RULES: SettingAccountRule[] = [
     subTypes: [AccountSubType.SALARY_PAYABLE, AccountSubType.OTHER_PAYABLE],
   },
   {
+    key: 'manufacturingWagesPayableAccountId',
+    label: 'حساب أجور التصنيع المستحقة للعمال',
+    accountType: AccountType.LIABILITY,
+    subTypes: [AccountSubType.SALARY_PAYABLE, AccountSubType.OTHER_PAYABLE],
+  },
+  {
     key: 'payrollDeductionsAccountId',
     label: 'حساب استقطاعات الرواتب (ضرائب وتأمينات)',
     accountType: AccountType.LIABILITY,

@@ -79,9 +79,10 @@ export class ManufacturingProductionService {
       const order = await manager.findOne(ManufacturingOrder, { where: { id: orderId }, lock: { mode: 'pessimistic_write' } });
       if (!order || !isWithinBranchScope(order.branchId, branchScope)) throw new NotFoundException('لم يتم العثور على أمر التصنيع');
       if (order.status !== ManufacturingOrderStatus.NEW) throw new BadRequestException('يمكن بدء التنفيذ لأمر جديد فقط');
+      // Only a factory order carries a fee (what the factory is owed); in-house
+      // orders cost components + workers' wages (booked per stage) — no fee.
+      if (!order.factorySupplierId) order.manufacturingFee = 0;
       const fee = round2(order.manufacturingFee ?? 0);
-      // A factory order must carry its fee (it is what the factory is owed);
-      // an in-house order may start with no fee at all.
       if (order.factorySupplierId && fee <= 0) {
         throw new BadRequestException('حدد رسوم التصنيع قبل بدء التنفيذ — تُرحَّل على المورّد عند البدء');
       }
@@ -330,8 +331,9 @@ export class ManufacturingProductionService {
 
       // Undo whatever "start" posted (fee → product cost / supplier or internal
       // fee account) by mirroring that journal, so the reversal always matches it.
-      if (order.feeJournalEntryId) {
-        // The start entry plus any fee adjustments made while in progress — all
+      const wagesBooked = await this.stages.hasBookedWages(order.id, manager);
+      if (order.feeJournalEntryId || wagesBooked) {
+        // The start entry plus any fee adjustments / stage wages made while in progress — all
         // posted, not-yet-reversed manufacturing entries of this (unproduced) order.
         const feeEntries = await manager.getRepository(JournalEntry).find({
           where: {
@@ -342,7 +344,7 @@ export class ManufacturingProductionService {
           order: { createdAt: 'ASC' },
         });
         const toReverse = feeEntries.filter((e) => !e.reversalOfJournalEntryId);
-        if (!toReverse.some((e) => e.id === order.feeJournalEntryId)) {
+        if (order.feeJournalEntryId && !toReverse.some((e) => e.id === order.feeJournalEntryId)) {
           throw new BadRequestException('تعذّر إيجاد قيد رسوم التصنيع الأصلي');
         }
         const fee = round2(order.manufacturingFee ?? 0); // current fee = start fee ± adjustments
@@ -368,6 +370,7 @@ export class ManufacturingProductionService {
                 credit: l.debit,
                 description: l.description ? `عكس: ${l.description}` : description,
                 supplierId: l.supplierId,
+                employeeId: l.employeeId,
                 productId: l.productId,
                 warehouseId: l.warehouseId,
               })),
@@ -378,7 +381,8 @@ export class ManufacturingProductionService {
           );
           await this.journalService.markEntryReversed(original.id, reversal.id, 'إلغاء أمر التصنيع', actorId, manager);
         }
-        if (order.factorySupplierId) {
+        if (wagesBooked) await this.stages.clearBookedWages(order.id, manager);
+        if (order.factorySupplierId && order.feeJournalEntryId) {
           await this.supplierLedger.record(
             {
               supplierId: order.factorySupplierId,
@@ -509,6 +513,7 @@ export class ManufacturingProductionService {
               credit: l.debit,
               description: l.description ? `عكس: ${l.description}` : description,
               supplierId: l.supplierId,
+              employeeId: l.employeeId,
               productId: l.productId,
               warehouseId: l.warehouseId,
             })),
@@ -519,6 +524,8 @@ export class ManufacturingProductionService {
         );
         await this.journalService.markEntryReversed(original.id, reversal.id, 'عكس إنتاج أمر التصنيع', actorId, manager);
       }
+      // Stage wages were among the mirrored entries → no longer owed to the workers.
+      await this.stages.clearBookedWages(order.id, manager);
 
       // 3b) Material bought straight onto the order: its cost left the warehouse inside the
       //     finished product (step 1) but still sits in the product cost account → it goes
@@ -608,7 +615,9 @@ export class ManufacturingProductionService {
       // the difference is posted here as an adjustment (product cost ↔ supplier/fee acc).
       const feeBooked = !!order.feeJournalEntryId;
       const bookedFee = feeBooked ? round2(order.manufacturingFee ?? 0) : 0;
-      const fee = round2(dto.manufacturingFee ?? order.manufacturingFee ?? 0);
+      // In-house production carries no fee (an older order whose fee was booked at start keeps it).
+      const withFactory = feeBooked ? !!order.factorySupplierId : !!(dto.factorySupplierId ?? order.factorySupplierId);
+      const fee = feeBooked || withFactory ? round2(dto.manufacturingFee ?? order.manufacturingFee ?? 0) : 0;
       const feeDiff = feeBooked ? round2(fee - bookedFee) : 0;
       if (fee < 0) throw new BadRequestException('رسوم التصنيع لا يمكن أن تكون سالبة');
       const factoryId = feeBooked ? order.factorySupplierId : (dto.factorySupplierId ?? order.factorySupplierId ?? null);
@@ -619,8 +628,10 @@ export class ManufacturingProductionService {
       }
       // Raw material bought straight onto the order (already in the product cost account).
       const directCost = await directMaterialCostOf(manager, order.id);
-      // A production must have something to it: components, a fee or direct material.
-      if (!components.length && fee <= 0 && directCost <= 0) {
+      // Workers' wages booked on the stages (already in the product cost account too).
+      const laborCost = await this.stages.laborCostOf(order.id, manager);
+      // A production must have something to it: components, a fee, direct material or wages.
+      if (!components.length && fee <= 0 && directCost <= 0 && laborCost <= 0) {
         throw new BadRequestException('لا يمكن التصنيع بدون مكوّنات وبدون رسوم — أضف مكوّنات أو رسوم تصنيع');
       }
 
@@ -705,7 +716,7 @@ export class ManufacturingProductionService {
       // Cost = consumed components + manufacturing fee + material bought straight onto
       // the order (exact purchase cost). The manufactured product's own master cost
       // price is NOT used — its value is what goes into it here.
-      const totalCost = round2(componentCost + fee + directCost);
+      const totalCost = round2(componentCost + fee + directCost + laborCost);
       const unitCost = round2(totalCost / order.quantity);
 
       // 2) Produce the finished product into the warehouse at the computed cost.
@@ -840,6 +851,7 @@ export class ManufacturingProductionService {
       order.factorySupplierId = factoryId;
       order.factorySupplierName = supplier?.name ?? order.factorySupplierName ?? null;
       order.directMaterialCost = directCost;
+      order.laborCost = laborCost;
       order.totalCost = totalCost;
       order.journalEntryId = journal?.id ?? null;
       order.accountingPeriodId = period.id;
@@ -933,7 +945,8 @@ export class ManufacturingProductionService {
       const cost = (await unitCostsOf(manager, [c.componentProductId], c.warehouseId ?? null)).get(c.componentProductId)?.cost ?? 0;
       components += (Number(c.quantity) || 0) * cost;
     }
-    return round2(components + (Number(order.manufacturingFee) || 0) + (Number(order.directMaterialCost) || 0));
+    const labor = await this.stages.plannedLaborOf(order, manager);
+    return round2(components + (Number(order.manufacturingFee) || 0) + (Number(order.directMaterialCost) || 0) + labor);
   }
 
   // =========================================================

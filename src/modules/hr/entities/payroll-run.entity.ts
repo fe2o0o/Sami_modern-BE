@@ -41,6 +41,10 @@ export class PayrollRun extends BaseEntity {
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   totalCommissions!: number;
 
+  /** Workers' manufacturing wages paid with this run (أجور تصنيع). */
+  @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
+  totalManufacturingWages!: number;
+
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   totalBonuses!: number;
 
@@ -130,6 +134,10 @@ export class PayrollLine extends BaseEntity {
 
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   commissions!: number;
+
+  /** Manufacturing wages still owed at month end («أجور تصنيع مستحقة»), paid with the salary. */
+  @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
+  manufacturingWages!: number;
 
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   bonuses!: number;

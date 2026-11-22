@@ -1,5 +1,6 @@
 import { Column, Entity } from 'typeorm';
 import { BaseEntity } from '../../../shared/entities/base.entity';
+import { numericTransformer } from '../../../shared/transformers/numeric.transformer';
 
 /**
  * A production stage of the in-house workshop (تقطيع، نجارة، تنجيد، دهان …) —
@@ -21,6 +22,11 @@ export class ManufacturingStage extends BaseEntity {
   /** Typical working days — the default «expected days» on a product's route. */
   @Column({ type: 'int', nullable: true })
   defaultDays!: number | null;
+
+  /** Default worker wage per produced unit for this stage — prefilled on a product's
+   *  route (where it can be changed) and used for the estimated cost. */
+  @Column({ type: 'decimal', precision: 18, scale: 2, nullable: true, transformer: numericTransformer })
+  defaultUnitWage!: number | null;
 
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;

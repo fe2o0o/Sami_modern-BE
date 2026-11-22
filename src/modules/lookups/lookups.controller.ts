@@ -1,5 +1,5 @@
 import { LookupLanguageInterceptor } from './lookup-language.interceptor';
-import { Controller, Get, Query, UseInterceptors } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { LookupsService } from './lookups.service';
 
@@ -50,6 +50,13 @@ export class LookupsController {
   @ApiOperation({ summary: 'حسابات المراقبة والخزائن/البنوك المرتبطة بدفاتر مساعدة (لشاشة القيود)' })
   subledgerAccounts() {
     return this.lookupsService.subledgerAccounts();
+  }
+
+  @Get('manufacturing-plan/:productId')
+  @ApiOperation({ summary: 'خطة تصنيع منتج: مكوّنات الـ BOM ومراحل التصنيع بأسعارها والتكلفة التقديرية' })
+  @ApiQuery({ name: 'quantity', required: false })
+  manufacturingPlan(@Param('productId', ParseUUIDPipe) productId: string, @Query('quantity') quantity?: string) {
+    return this.lookupsService.manufacturingPlan(productId, Number(quantity) || 1);
   }
 
   @Get('manufacturing-stages')

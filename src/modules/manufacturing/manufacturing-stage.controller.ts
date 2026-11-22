@@ -75,7 +75,7 @@ export class ManufacturingStageController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.complete(orderId, stageId, dto.notes, actorId, branchScope);
+    return this.service.complete(orderId, stageId, dto.notes, actorId, branchScope, { employeeId: dto.employeeId, unitWage: dto.unitWage });
   }
 
   @Post('orders/:orderId/stages/:stageId/undo')

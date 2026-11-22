@@ -1,3 +1,4 @@
+import { JournalEntryLine } from '../journal-entry/entities/journal-entry-line.entity';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Brackets, DataSource, EntityManager, In } from 'typeorm';
 import { BranchScope, applyBranchScope, isWithinBranchScope } from '../../common/utils/branch-scope.util';
@@ -244,6 +245,16 @@ export class PayrollService {
         const accrued = this.accruedCommission(l);
         commissions = round2(commissions + accrued);
         commissionDiff = round2(commissionDiff + l.commissions - accrued);
+        // Manufacturing wages owed → moved into the net salary (DR wages payable per employee).
+        const wages = round2(Number(l.manufacturingWages) || 0);
+        if (wages > 0) {
+          if (!settings.manufacturingWagesPayableAccountId) throw new BadRequestException('حساب أجور التصنيع المستحقة للعمال غير محدد في إعدادات المحاسبة');
+          const owedNow = await this.manufacturingWagesOwed(l.employeeId, date, manager);
+          if (owedNow + 0.009 < wages) {
+            throw new BadRequestException(`أجور تصنيع «${l.employeeName ?? ''}» تغيّرت بعد الحساب (المستحق الآن ${owedNow}) — اضغط «تحديث» ثم اعتمد`);
+          }
+          perEmployee.push({ accountId: settings.manufacturingWagesPayableAccountId, debit: wages, credit: 0, employeeId: l.employeeId, description: `أجور تصنيع مصروفة مع الراتب — ${l.employeeName ?? ''} — ${label}` });
+        }
         if (l.advances > 0) {
           const { advances } = await this.posting.accounts(manager);
           if (!advances) throw new BadRequestException('حساب سلف الموظفين غير محدد في إعدادات المحاسبة');
@@ -536,11 +547,29 @@ export class PayrollService {
       });
       line.commissionDetail = await this.commissionsOf(e.id, start, end, manager);
       line.commissions = this.commissionOf(line);
+      line.manufacturingWages = Math.max(0, await this.manufacturingWagesOwed(e.id, end, manager));
       await this.recomputeLine(line, manager, run.periodMonth);
       lines.push(line);
     }
     if (lines.length) await manager.save(lines);
     await this.refreshTotals(run, manager);
+  }
+
+  /** «أجور تصنيع مستحقة» still owed to the employee up to `asOf` (stage wages − wage payments − earlier payrolls). */
+  private async manufacturingWagesOwed(employeeId: string, asOf: string, manager: EntityManager): Promise<number> {
+    const { settings } = await this.posting.accounts(manager);
+    if (!settings.manufacturingWagesPayableAccountId) return 0;
+    const r = await manager
+      .getRepository(JournalEntryLine)
+      .createQueryBuilder('l')
+      .innerJoin('l.journalEntry', 'je')
+      .select('COALESCE(SUM(l.credit - l.debit), 0)', 'v')
+      .where('je.isPosted = 1')
+      .andWhere('l.employeeId = :e', { e: employeeId })
+      .andWhere('l.accountId = :a', { a: settings.manufacturingWagesPayableAccountId })
+      .andWhere('je.entryDate <= :d', { d: asOf })
+      .getRawOne<{ v: string }>();
+    return round2(Number(r?.v) || 0);
   }
 
   /** Calculated commission of the month (invoices − returns), before any manual amount. */
@@ -590,7 +619,7 @@ export class PayrollService {
     line.bonuses = round2((line.adjustments ?? []).filter((a) => a.kind === PayrollAdjustmentKind.BONUS).reduce((s, a) => s + a.amount, 0));
     const penalties = round2((line.adjustments ?? []).filter((a) => a.kind === PayrollAdjustmentKind.PENALTY).reduce((s, a) => s + a.amount, 0));
     line.deductions = round2(compDeductions + penalties);
-    const available = round2(line.earnings + line.commissions + line.bonuses - line.deductions);
+    const available = round2(line.earnings + line.commissions + (Number(line.manufacturingWages) || 0) + line.bonuses - line.deductions);
 
     // Re-plan the advance recovery whenever the pay changes (always against the open installments).
     const due = await manager
@@ -627,6 +656,7 @@ export class PayrollService {
     run.employeesCount = lines.length;
     run.totalEarnings = sum((l) => l.earnings);
     run.totalCommissions = sum((l) => l.commissions);
+    run.totalManufacturingWages = sum((l) => Number(l.manufacturingWages) || 0);
     run.totalBonuses = sum((l) => l.bonuses);
     run.totalDeductions = sum((l) => l.deductions);
     run.totalAdvances = sum((l) => l.advances);

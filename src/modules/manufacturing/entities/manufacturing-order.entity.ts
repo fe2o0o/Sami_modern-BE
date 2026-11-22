@@ -107,6 +107,10 @@ export class ManufacturingOrder extends BaseEntity {
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   totalCost!: number;
 
+  /** Workers' wages booked on its stages, included in totalCost at production. */
+  @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
+  laborCost!: number;
+
   /** Produced units still held for the customer in the warehouse's «مصنّع لعملاء»
    *  balance (not for sale, not averaged); goes down as they are delivered / released. */
   @Column({ type: 'decimal', precision: 18, scale: 3, default: 0, transformer: numericTransformer })

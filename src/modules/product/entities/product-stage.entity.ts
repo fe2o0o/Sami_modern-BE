@@ -1,5 +1,6 @@
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../../../shared/entities/base.entity';
+import { numericTransformer } from '../../../shared/transformers/numeric.transformer';
 import { Product } from './product.entity';
 
 /**
@@ -28,4 +29,9 @@ export class ProductStage extends BaseEntity {
   /** Expected working days for this stage on this product (late flag). */
   @Column({ type: 'int', nullable: true })
   expectedDays!: number | null;
+
+  /** Worker wage per produced unit for this stage on this product (estimated cost,
+   *  and the default wage copied to an internal order). */
+  @Column({ type: 'decimal', precision: 18, scale: 2, nullable: true, transformer: numericTransformer })
+  unitWage!: number | null;
 }

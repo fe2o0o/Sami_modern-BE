@@ -13,6 +13,7 @@ import { Product } from './entities/product.entity';
 import { ProductImage } from './entities/product-image.entity';
 import { ProductComponent } from './entities/product-component.entity';
 import { ProductStage } from './entities/product-stage.entity';
+import { estimateManufacturedCost } from './product-cost.util';
 import { ManufacturingStage } from '../manufacturing/entities/manufacturing-stage.entity';
 import { ProductCategory } from '../product-category/entities/product-category.entity';
 import { CodeSettingService } from '../code-setting/code-setting.service';
@@ -195,11 +196,29 @@ export class ProductService {
     const code = await this.codeSettings.resolveCode('product', dto.code);
     await this.ensureUnique('code', code, undefined, 'كود المنتج مستخدم بالفعل');
     const { components, stages, ...rest } = dto;
+    const estimated = rest.isManufactured ? await this.estimatedCost(components ?? [], stages ?? []) : null;
+    if (estimated !== null) rest.costPrice = estimated;
     this.assertStockCost({ ...rest, ...this.inventoryFlag(rest) });
     const saved = await this.productRepository.save(this.productRepository.create({ ...rest, ...this.inventoryFlag(rest), code }));
     if (components?.length) await this.replaceComponents(saved.id, components);
     if (stages?.length) await this.replaceStages(saved.id, stages);
     return this.findOne(saved.id);
+  }
+
+  /**
+   * A manufactured product with a BOM / a stage route carries an ESTIMATED cost:
+   * components at their unit cost + the stages' unit wages — the user doesn't key
+   * it in (it varies with workers, stages and materials; each order computes its
+   * actual cost). Null when there is nothing to estimate from, or it comes to 0
+   * (then the cost price typed in applies).
+   */
+  private async estimatedCost(
+    components: { componentProductId: string; quantity: number }[],
+    stages: { unitWage?: number | null }[],
+  ): Promise<number | null> {
+    if (!components.length && !stages.length) return null;
+    const { total } = await estimateManufacturedCost(this.dataSource.manager, components, stages);
+    return total > 0 ? total : null;
   }
 
   /**
@@ -237,7 +256,7 @@ export class ProductService {
   }
 
   /** Replace a product's production route (stages in the given order). */
-  private async replaceStages(productId: string, stages: { stageId: string; expectedDays?: number | null }[]): Promise<void> {
+  private async replaceStages(productId: string, stages: { stageId: string; expectedDays?: number | null; unitWage?: number | null }[]): Promise<void> {
     const ids = [...new Set(stages.map((s) => s.stageId))];
     if (ids.length !== stages.length) throw new BadRequestException('المرحلة مكررة في مسار التصنيع');
     if (ids.length) {
@@ -248,7 +267,7 @@ export class ProductService {
     if (!stages.length) return;
     await this.stageRepository.save(
       stages.map((s, i) =>
-        this.stageRepository.create({ productId, stageId: s.stageId, sequence: i + 1, expectedDays: s.expectedDays ?? null }),
+        this.stageRepository.create({ productId, stageId: s.stageId, sequence: i + 1, expectedDays: s.expectedDays ?? null, unitWage: s.unitWage ?? null }),
       ),
     );
   }
@@ -376,6 +395,13 @@ export class ProductService {
     }
     const { components, stages, ...rest } = dto;
     Object.assign(product, rest, this.inventoryFlag({ ...product, ...rest }));
+    if (product.isManufactured) {
+      // The lines being saved, else the ones already on the product.
+      const bom = components ?? (await this.componentRepository.find({ where: { parentProductId: id } }));
+      const route = stages ?? (await this.stageRepository.find({ where: { productId: id } }));
+      const estimated = await this.estimatedCost(bom.map((c) => ({ componentProductId: c.componentProductId, quantity: Number(c.quantity) })), route);
+      if (estimated !== null) product.costPrice = estimated;
+    }
     this.assertStockCost(product);
     await this.productRepository.save(product);
     // Replace the BOM / the stage route only when the caller sent them.

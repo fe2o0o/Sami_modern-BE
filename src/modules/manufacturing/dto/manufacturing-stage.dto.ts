@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -32,6 +32,12 @@ export class CreateManufacturingStageDto {
   @Min(0, { message: 'المدة لا يمكن أن تكون سالبة' })
   defaultDays?: number | null;
 
+  @ApiPropertyOptional({ description: 'سعر المرحلة الافتراضي للوحدة (أجر العامل)' })
+  @IsOptional()
+  @IsNumber({}, { message: 'سعر المرحلة يجب أن يكون رقماً' })
+  @Min(0, { message: 'سعر المرحلة لا يمكن أن يكون سالباً' })
+  defaultUnitWage?: number | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean({ message: 'الحالة يجب أن تكون قيمة منطقية' })
@@ -57,6 +63,18 @@ export class StageRouteLineDto {
   @IsInt({ message: 'المدة يجب أن تكون عدد أيام صحيحاً' })
   @Min(0, { message: 'المدة لا يمكن أن تكون سالبة' })
   expectedDays?: number | null;
+
+  @ApiPropertyOptional({ description: 'سعر المرحلة للوحدة (أجر العامل)' })
+  @IsOptional()
+  @IsNumber({}, { message: 'سعر المرحلة يجب أن يكون رقماً' })
+  @Min(0, { message: 'سعر المرحلة لا يمكن أن يكون سالباً' })
+  unitWage?: number | null;
+
+  /** Order lines only: the employee who does the stage. */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID(undefined, { message: 'اختر العامل' })
+  employeeId?: string | null;
 }
 
 /** Start / finish / undo a stage — optional note kept on the stage. */
@@ -66,4 +84,16 @@ export class StageProgressDto {
   @IsString()
   @MaxLength(1000, { message: 'الملاحظة طويلة جداً' })
   notes?: string | null;
+
+  /** On «إنهاء»: the worker (if not set on the order yet) and the wage per unit. */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID(undefined, { message: 'اختر العامل' })
+  employeeId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber({}, { message: 'سعر المرحلة يجب أن يكون رقماً' })
+  @Min(0, { message: 'سعر المرحلة لا يمكن أن يكون سالباً' })
+  unitWage?: number | null;
 }

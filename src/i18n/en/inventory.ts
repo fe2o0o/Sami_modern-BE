@@ -136,4 +136,12 @@ export const inventory: Record<string, string> = {
   "تم التراجع عن آخر تحديث للمرحلة": "Last stage update undone",
   "الكمية المصنّعة للعميل من {name} في المخزن {held} فقط، ولا يمكن صرف {qty}": "Only {held} made-to-order units of {name} are in the warehouse; {qty} can't be issued",
   "المنتج المصنّع «{name}» (أمر {no}) لم يعد متاحاً في المخزن — تم صرفه بعد المرتجع، فلا يمكن عكس المرتجع": "The manufactured product «{name}» (order {no}) is no longer in the warehouse — it was issued after the return, so the return can't be reversed",
+  "سعر المرحلة يجب أن يكون رقماً": "The stage rate must be a number",
+  "سعر المرحلة لا يمكن أن يكون سالباً": "The stage rate can't be negative",
+  "اختر العامل": "Choose the worker",
+  "العامل غير موجود": "Worker not found",
+  "مرحلة «{name}» تمت وأجرها مسجّل للعامل — تراجع عنها أولاً لتغيير العامل أو السعر": "Stage «{name}» is finished and its wage is booked to the worker — undo it first to change the worker or the rate",
+  "حدد العامل اللي نفّذ مرحلة «{name}» — أجرها {v} يتسجّل له": "Choose the worker who did stage «{name}» — its wage {v} is booked to him",
+  "حساب أجور التصنيع المستحقة للعمال غير محدد في إعدادات المحاسبة": "The manufacturing wages payable account is not set in the accounting settings",
+  "أجور مراحل منتهية مسجّلة على الكمية الحالية — تراجع عن المراحل المنتهية أولاً لتغيير الكمية": "Wages of finished stages are booked on the current quantity — undo the finished stages first to change it",
 };

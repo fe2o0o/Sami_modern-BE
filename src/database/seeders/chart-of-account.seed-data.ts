@@ -194,6 +194,12 @@ export const DEFAULT_CHART_OF_ACCOUNTS: SeedAccountNode[] = [
             nameEn: 'Payroll Deductions Payable',
             description: 'ضرائب وتأمينات مخصومة من الرواتب لم تُورَّد بعد',
           },
+          {
+            code: '234000',
+            nameAr: 'أجور تصنيع مستحقة للعمال',
+            nameEn: 'Manufacturing Wages Payable',
+            description: 'أجور مراحل التصنيع الداخلي المستحقة للعمال ولم تُصرف بعد',
+          },
         ],
       },
     ],

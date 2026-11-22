@@ -1,7 +1,10 @@
+import { productUnitCosts } from '../product/product-cost.util';
 import { ManufacturingStage } from '../manufacturing/entities/manufacturing-stage.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
+import { ProductComponent } from '../product/entities/product-component.entity';
+import { ProductStage } from '../product/entities/product-stage.entity';
 import { Branch } from '../branch/entities/branch.entity';
 import { Warehouse } from '../warehouse/entities/warehouse.entity';
 import { Role } from '../role/entities/role.entity';
@@ -183,16 +186,19 @@ export class LookupsService {
   }
 
   /** Active products labelled `code - name` (for inventory/document lines). */
-  async products(): Promise<LookupItem[]> {
+  /** `unitCost` (stock average, else cost price) drives estimated BOM costs in editors. */
+  async products(): Promise<Array<LookupItem & { nameEn: string | null; unitCost: number }>> {
     const rows = await this.productRepository.find({
       where: { isActive: true },
       select: { id: true, code: true, name: true, nameEn: true },
       order: { code: 'ASC' },
     });
+    const costs = await productUnitCosts(this.productRepository.manager);
     return rows.map((r) => ({
       id: r.id,
       name: `${r.code} - ${r.name}`,
       nameEn: r.nameEn ? `${r.code} - ${r.nameEn}` : null,
+      unitCost: costs.get(r.id) ?? 0,
     }));
   }
 
@@ -216,12 +222,55 @@ export class LookupsService {
   }
 
   /** Active production stages, in their default order (product route / order editors). */
-  async manufacturingStages(): Promise<Array<LookupItem & { nameEn: string | null; defaultDays: number | null }>> {
+  /**
+   * A manufactured product's plan for `quantity` units (read-only preview for the
+   * sales invoice «مواصفات التصنيع»): its BOM at today's unit cost and its stage
+   * route with the stage rates → the estimated in-house cost.
+   */
+  async manufacturingPlan(productId: string, quantity: number) {
+    const manager = this.productRepository.manager;
+    const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+    const bom = await manager.getRepository(ProductComponent).find({ where: { parentProductId: productId } });
+    const route = await manager.getRepository(ProductStage).find({ where: { productId }, order: { sequence: 'ASC' } });
+    const ids = bom.map((c) => c.componentProductId);
+    const products = ids.length ? await this.productRepository.find({ where: { id: In(ids) }, relations: { unit: true } }) : [];
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const costs = await productUnitCosts(manager, ids);
+    const masters = route.length ? await manager.getRepository(ManufacturingStage).find({ where: { id: In(route.map((s) => s.stageId)) }, withDeleted: true }) : [];
+    const stageName = new Map(masters.map((s) => [s.id, s.name]));
+    const components = bom.map((c) => {
+      const perUnit = Number(c.quantity) || 0;
+      const unitCost = costs.get(c.componentProductId) ?? 0;
+      const p = byId.get(c.componentProductId);
+      return {
+        componentProductId: c.componentProductId,
+        name: p ? `${p.code} - ${p.name}` : '—',
+        unitName: p?.unit?.name ?? null,
+        perUnit,
+        quantity: Math.round(perUnit * quantity * 1000) / 1000,
+        unitCost,
+        total: r2(perUnit * quantity * unitCost),
+      };
+    });
+    const stages = route.map((s) => ({
+      stageId: s.stageId,
+      name: stageName.get(s.stageId) ?? '—',
+      sequence: s.sequence,
+      unitWage: Number(s.unitWage) || 0,
+      total: r2((Number(s.unitWage) || 0) * quantity),
+      expectedDays: s.expectedDays ?? null,
+    }));
+    const componentsCost = r2(components.reduce((t, c) => t + c.total, 0));
+    const wages = r2(stages.reduce((t, s) => t + s.total, 0));
+    return { quantity, components, stages, componentsCost, wages, total: r2(componentsCost + wages) };
+  }
+
+  async manufacturingStages(): Promise<Array<LookupItem & { nameEn: string | null; defaultDays: number | null; defaultUnitWage: number | null }>> {
     const rows = await this.unitRepository.manager.getRepository(ManufacturingStage).find({
       where: { isActive: true },
       order: { sortOrder: 'ASC', name: 'ASC' },
     });
-    return rows.map((r) => ({ id: r.id, name: r.name, nameEn: r.nameEn ?? null, defaultDays: r.defaultDays ?? null }));
+    return rows.map((r) => ({ id: r.id, name: r.name, nameEn: r.nameEn ?? null, defaultDays: r.defaultDays ?? null, defaultUnitWage: r.defaultUnitWage ?? null }));
   }
 
   async units(): Promise<LookupItem[]> {

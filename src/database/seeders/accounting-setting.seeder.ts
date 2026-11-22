@@ -32,6 +32,7 @@ export class AccountingSettingSeeder implements Seeder {
       | 'employeeAdvancesAccountId'
       | 'employeeCustodyAccountId'
       | 'salariesPayableAccountId'
+      | 'manufacturingWagesPayableAccountId'
       | 'payrollDeductionsAccountId'
       | 'openingBalanceEquityAccountId'
     >,
@@ -55,6 +56,7 @@ export class AccountingSettingSeeder implements Seeder {
     employeeAdvancesAccountId: '123000',
     employeeCustodyAccountId: '124000',
     salariesPayableAccountId: '232000',
+    manufacturingWagesPayableAccountId: '234000',
     payrollDeductionsAccountId: '233000',
     openingBalanceEquityAccountId: '330000',
   };
@@ -88,7 +90,7 @@ export class AccountingSettingSeeder implements Seeder {
 
     // Employee accounts always carry the employee on journal lines (same rule as
     // saving the settings from the UI).
-    const employeeAccounts = [setting.employeeAdvancesAccountId, setting.employeeCustodyAccountId, setting.salariesPayableAccountId].filter(
+    const employeeAccounts = [setting.employeeAdvancesAccountId, setting.employeeCustodyAccountId, setting.salariesPayableAccountId, setting.manufacturingWagesPayableAccountId].filter(
       (v): v is string => !!v,
     );
     if (employeeAccounts.length) await accountRepo.update(employeeAccounts, { requiresEmployee: true });

@@ -33,6 +33,7 @@ const SUBTYPE_BY_CODE: Record<string, AccountSubType> = {
   '221000': AccountSubType.TAX_PAYABLE,
   '231000': AccountSubType.OTHER_PAYABLE,
   '232000': AccountSubType.SALARY_PAYABLE,
+  '234000': AccountSubType.SALARY_PAYABLE,
   '233000': AccountSubType.OTHER_PAYABLE,
   // Equity
   '310000': AccountSubType.CAPITAL,

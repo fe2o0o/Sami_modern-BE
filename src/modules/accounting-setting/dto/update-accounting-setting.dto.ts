@@ -91,6 +91,9 @@ export class UpdateAccountingSettingDto {
   salariesPayableAccountId?: string | null;
 
   @AccountId()
+  manufacturingWagesPayableAccountId?: string | null;
+
+  @AccountId()
   payrollDeductionsAccountId?: string | null;
 
   /** Max advance = X × net salary (empty = no ceiling). */
