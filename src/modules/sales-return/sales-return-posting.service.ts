@@ -697,6 +697,10 @@ export class SalesReturnPostingService {
     fresh.notes = [fresh.notes, `${reason}: الكمية ${oldQty} ← ${newQty}`].filter(Boolean).join(' — ');
     fresh.updatedBy = actorId ?? null;
     await repo.save(fresh);
+    // Fewer (or more, on reversal) components → the order's hold follows the new quantities.
+    if (fresh.status === ManufacturingOrderStatus.IN_PROGRESS) {
+      await this.production.rereserveComponentsWithin(fresh.id, manager, { strict: false });
+    }
   }
 
   /**

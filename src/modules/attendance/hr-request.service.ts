@@ -9,6 +9,8 @@ import { ApproveAdvanceRequestDto, HrRequestBodyDto, HrRequestUpdateDto, HrReque
 import { AdvanceService } from '../hr/advance.service';
 import { EmployeeAdvance } from '../hr/entities/employee-advance.entity';
 import { cairoToday } from './attendance-time.util';
+import { NotificationService } from '../notification/notification.service';
+import { NotificationType } from '../notification/notification.enum';
 
 const OPEN = [HrRequestStatus.NEW, HrRequestStatus.IN_PROGRESS];
 
@@ -19,6 +21,7 @@ export class HrRequestService {
     private readonly dataSource: DataSource,
     private readonly attendance: AttendanceService,
     private readonly advances: AdvanceService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async create(employeeId: string, dto: HrRequestBodyDto) {
@@ -26,7 +29,7 @@ export class HrRequestService {
     const repo = this.dataSource.getRepository(HrRequest);
     const open = await repo.count({ where: OPEN.map((s) => ({ employeeId, status: s })) });
     if (open >= 10) throw new BadRequestException('لديك 10 طلبات مفتوحة — انتظر الرد عليها أولاً');
-    return repo.save(
+    const saved = await repo.save(
       repo.create({
         employeeId,
         requestType: dto.requestType,
@@ -35,6 +38,25 @@ export class HrRequestService {
         amount: dto.requestType === HrRequestType.ADVANCE ? Number(dto.amount) : null,
         status: HrRequestStatus.NEW,
       }),
+    );
+    void this.notifyCreated(saved);
+    return saved;
+  }
+
+  /** «طلب جديد من موظف» → whoever handles HR requests for the employee's branches. */
+  private async notifyCreated(r: HrRequest) {
+    const emp = await this.attendance.employeeBrief(r.employeeId).catch(() => ({ name: '', branchIds: [] as string[] }));
+    await this.notifications.notifyByPermission(
+      { permissions: ['hr_requests.manage'], branchIds: emp.branchIds },
+      {
+        type: NotificationType.HR_REQUEST_CREATED,
+        title: 'طلب جديد من {name}',
+        body: r.subject,
+        params: { name: emp.name },
+        link: '/app/hr/requests',
+        entityType: 'hr_request',
+        entityId: r.id,
+      },
     );
   }
 

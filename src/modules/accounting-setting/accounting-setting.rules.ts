@@ -76,6 +76,14 @@ export const SETTING_ACCOUNT_RULES: SettingAccountRule[] = [
     subTypes: [],
   },
   {
+    // Clearing (zero per invoice): the expense voucher debits it, the purchase
+    // invoice credits it into the goods' cost. Any asset account.
+    key: 'purchaseExpensesClearingAccountId',
+    label: 'حساب مصاريف مشتريات تحت التسوية',
+    accountType: AccountType.ASSET,
+    subTypes: [],
+  },
+  {
     key: 'inventoryAdjustmentAccountId',
     label: 'حساب تسويات المخزون',
     accountType: AccountType.EXPENSE,
@@ -148,6 +156,12 @@ export const SETTING_ACCOUNT_RULES: SettingAccountRule[] = [
   {
     key: 'salariesPayableAccountId',
     label: 'حساب الرواتب المستحقة',
+    accountType: AccountType.LIABILITY,
+    subTypes: [AccountSubType.SALARY_PAYABLE, AccountSubType.OTHER_PAYABLE],
+  },
+  {
+    key: 'manufacturingWagesPayableAccountId',
+    label: 'حساب أجور التصنيع المستحقة للعمال',
     accountType: AccountType.LIABILITY,
     subTypes: [AccountSubType.SALARY_PAYABLE, AccountSubType.OTHER_PAYABLE],
   },

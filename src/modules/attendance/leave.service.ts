@@ -11,6 +11,8 @@ import { AttendanceCalcService } from './attendance-calc.service';
 import { AttendanceService } from './attendance.service';
 import { AttendanceDayStatus, LeaveRequestStatus, RequestSource } from './attendance.enum';
 import { cairoToday } from './attendance-time.util';
+import { NotificationService } from '../notification/notification.service';
+import { NotificationType } from '../notification/notification.enum';
 import {
   CreateLeaveRequestDto,
   CreateLeaveTypeDto,
@@ -46,6 +48,7 @@ export class LeaveService {
     private readonly dataSource: DataSource,
     private readonly calc: AttendanceCalcService,
     private readonly attendance: AttendanceService,
+    private readonly notifications: NotificationService,
   ) {}
 
   // ── types ────────────────────────────────────────────
@@ -209,14 +212,14 @@ export class LeaveService {
     return { days: v.days, remainingDays: v.balance?.remainingDays ?? null, availableDays: free, hasBalance: v.type.hasBalance, enough: free === null || free >= v.days };
   }
 
-  async create(emp: Employee, body: LeaveRequestBodyDto, source: RequestSource, userId: string | null) {
+  async create(emp: Employee, body: LeaveRequestBodyDto, source: RequestSource, userId: string | null, notify = true) {
     const v = await this.validate(emp, body);
     if (v.type.hasBalance && v.balance && v.balance.remainingDays !== null) {
       const free = r1(v.balance.remainingDays - v.balance.pendingDays);
       if (v.days > free) throw new BadRequestException(`الرصيد المتاح من «${v.type.name}» ${free} يوم والطلب ${v.days} يوم`);
     }
     const repo = this.dataSource.getRepository(LeaveRequest);
-    return repo.save(
+    const saved = await repo.save(
       repo.create({
         employeeId: emp.id,
         leaveTypeId: v.type.id,
@@ -230,6 +233,26 @@ export class LeaveService {
         createdByUserId: userId,
       }),
     );
+    if (notify) void this.notifyCreated(saved, userId);
+    return saved;
+  }
+
+  /** «طلب إجازة جديد» → leave approvers of the employee's branches (not the HR user who entered it). */
+  private async notifyCreated(r: LeaveRequest, actorUserId: string | null) {
+    const emp = await this.attendance.employeeBrief(r.employeeId).catch(() => ({ name: '', branchIds: [] as string[] }));
+    await this.notifications.notifyByPermission(
+      { permissions: ['leaves.approve'], branchIds: emp.branchIds, excludeUserIds: [actorUserId] },
+      {
+        type: NotificationType.LEAVE_REQUEST_CREATED,
+        title: 'طلب إجازة جديد من {name}',
+        body: '{type} — {days} يوم من {from} إلى {to}',
+        params: { name: emp.name, type: r.leaveTypeName ?? '', days: Number(r.days), from: String(r.fromDate), to: String(r.toDate) },
+        link: '/app/hr/leaves',
+        entityType: 'leave_request',
+        entityId: r.id,
+        actorUserId,
+      },
+    );
   }
 
   /** HR enters a leave for an employee (optionally approved at once). */
@@ -239,7 +262,7 @@ export class LeaveService {
     if (dto.approveNow && !user.isSuperAdmin && !user.permissions.includes('leaves.approve')) {
       throw new ForbiddenException('ليس لديك صلاحية لاعتماد الإجازات');
     }
-    const req = await this.create(emp, dto, RequestSource.ERP, user.userId);
+    const req = await this.create(emp, dto, RequestSource.ERP, user.userId, !dto.approveNow);
     return dto.approveNow ? this.decide(req.id, LeaveRequestStatus.APPROVED, { note: null }, user.userId, scope) : req;
   }
 

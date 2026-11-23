@@ -44,6 +44,7 @@ import { JournalEntry } from '../journal-entry/entities/journal-entry.entity';
 import { JournalLineBuilder } from '../journal-entry/journal-line-builder';
 import { SalesDeliveryService } from '../sales-delivery/sales-delivery.service';
 import { ProductComponent } from '../product/entities/product-component.entity';
+import { ProductStage } from '../product/entities/product-stage.entity';
 import { WarehouseStock } from '../stock/entities/warehouse-stock.entity';
 import { noCostMessage, stockLinesWithoutCost } from './product-unit-cost.util';
 import { missingAccountMessage } from '../product/product-accounts';
@@ -773,7 +774,14 @@ export class SalesInvoicePostingService {
           components += c.perUnit * item.quantity * (await unitCostIn(c.productId, c.warehouseId));
           if (lastSource === 'product_card') fromCard = true;
         }
-        estimate = round2(components + (Number(item.manufacturingFee) || 0));
+        // Factory → its fee; in-house → the workers' wages of the product's stage route.
+        const labour = item.factorySupplierId
+          ? Number(item.manufacturingFee) || 0
+          : (await manager.getRepository(ProductStage).find({ where: { productId: item.productId } })).reduce(
+              (s, st) => s + (Number(st.unitWage) || 0) * (Number(item.quantity) || 0),
+              0,
+            );
+        estimate = round2(components + labour);
         source = !bom.length ? 'manufacturing_fee' : fromCard ? 'manufacturing_card' : 'manufacturing';
       }
       item.cogsAccrued = estimate;

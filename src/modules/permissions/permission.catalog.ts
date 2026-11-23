@@ -62,6 +62,8 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
       { module: 'purchase_returns', labelAr: 'مردودات المشتريات', actions: DOC },
       { module: 'vouchers', labelAr: 'سندات القبض والصرف', actions: DOC },
       { module: 'manufacturing', labelAr: 'أوامر التصنيع', actions: DOC },
+      { module: 'manufacturing_stages', labelAr: 'مراحل التصنيع (القائمة)', actions: [A.VIEW, A.MANAGE] },
+      { module: 'production_progress', labelAr: 'متابعة مراحل الإنتاج (مسؤول التشغيل)', actions: [A.MANAGE] },
     ],
   },
   {
@@ -94,6 +96,7 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
       { module: 'advances', labelAr: 'سلف الموظفين', actions: [A.VIEW, A.CREATE, A.EDIT, A.DELETE, A.APPROVE, A.POST, A.REVERSE] },
       { module: 'custody', labelAr: 'عُهد الموظفين', actions: DOC },
       { module: 'payroll', labelAr: 'مسير الرواتب', actions: [A.VIEW, A.CREATE, A.DELETE, A.APPROVE, A.PAY, A.REVERSE] },
+      { module: 'manufacturing_wages', labelAr: 'أجور التصنيع للعمال', actions: [A.VIEW, A.PAY, A.REVERSE] },
       { module: 'attendance', labelAr: 'الحضور والانصراف', actions: [A.VIEW, A.MANAGE] },
       { module: 'leaves', labelAr: 'إجازات الموظفين', actions: [A.VIEW, A.CREATE, A.APPROVE, A.MANAGE] },
       { module: 'hr_requests', labelAr: 'طلبات الموظفين', actions: [A.VIEW, A.MANAGE] },

@@ -3,11 +3,11 @@
 **Model:** the server owns the environment. Each environment is one Git branch + one server
 checkout with its own `.env`. Nothing in the code knows a URL, a database name or a secret.
 
-| Environment | Git branch | Backend checkout / URL | `.env` (on the server) | PM2 app | Frontend |
-|---|---|---|---|---|---|
-| development | feature branches | your machine · `http://localhost:3000` | `NODE_ENV=development`, local DB | — | `ng serve` (dev.env.ts → localhost:3000) |
-| qc | `QC` | `~/htdocs/api-qc.samymodern.io` · `https://api-qc.samymodern.io` | `NODE_ENV=qc`, `PORT=3001`, `DB_DATABASE=qcDB`, `CORS_ORIGINS=https://qc.samymodern.io`, own JWT/OpenAI secrets | `sami-modern-qc` | `npm run build:qc` → FTP to `qc.samymodern.io` |
-| production | `main` (BE) / `master` (FE) | `~/htdocs/api.samymodern.io` · `https://api.samymodern.io` | `NODE_ENV=production`, `PORT=3000`, `DB_DATABASE=prod`, `CORS_ORIGINS=https://samymodern.io` | `sami-modern-be` | `npm run build:prod` → FTP to `samymodern.io` |
+| Environment | Git branch | Backend checkout / URL | `.env` (on the server) | PM2 app | Frontend | Employee portal |
+|---|---|---|---|---|---|---|
+| development | feature branches | your machine · `http://localhost:3000` | `NODE_ENV=development`, local DB | — | `ng serve` (dev.env.ts → localhost:3000) | `npm start` → `http://localhost:4300` |
+| qc | `QC` | `~/htdocs/api-qc.samymodern.io` · `https://api-qc.samymodern.io` | `NODE_ENV=qc`, `PORT=3001`, `DB_DATABASE=qcDB`, `CORS_ORIGINS=https://qc.samymodern.io,https://employee-qc.samymodern.io`, own JWT/OpenAI secrets | `sami-modern-qc` | `npm run build:qc` → FTP to `qc.samymodern.io` | `npm run build:qc` → `employee-qc.samymodern.io` |
+| production | `main` (BE) / `master` (FE) | `~/htdocs/api.samymodern.io` · `https://api.samymodern.io` | `NODE_ENV=production`, `PORT=3000`, `DB_DATABASE=prod`, `CORS_ORIGINS=https://samymodern.io,https://employee.samymodern.io` | `sami-modern-be` | `npm run build:prod` → FTP to `samymodern.io` | `npm run build` → `employee.samymodern.io` |
 
 ## Backend
 - Configuration is centralized in `src/config/*` (`app`, `database`, `jwt`, `swagger`, `ai`) and
@@ -51,6 +51,19 @@ npm run start:qc       # local UI against the QC API
 npm run build:qc       # dist/furniture_acc/browser → upload to qc.samymodern.io   (shows the orange "QC ENVIRONMENT" badge)
 npm run build:prod     # dist/furniture_acc/browser → upload to samymodern.io      (no badge)
 ```
+
+## Employee portal («بوابة الموظف»)
+A separate Angular PWA (`FE/employee_app`, branches `QC` / `main`) on its own HTTPS subdomain,
+talking to the same API (`/api/v1/employee-app/*`). `src/env/env.qc.ts` / `env.prod.ts` hold the API URLs.
+```bash
+npm run build:qc      # dist/employee_app/browser → upload to employee-qc.samymodern.io  (API api-qc, «QC» badge)
+npm run build         # dist/employee_app/browser → upload to employee.samymodern.io     (API api.samymodern.io)
+```
+- **HTTPS is required** — phones only give the location (attendance) to an HTTPS page.
+- **SPA fallback** — every unknown path serves `index.html` (deep links like `/production/<id>`).
+- **CORS** — the portal's origin must be in that environment's backend `CORS_ORIGINS` (see the table),
+  then `pm2 reload` the API. Without it every portal call fails in the browser.
+- `sw.js` caches only the app shell; API calls are never cached, `index.html` is network-first.
 
 ## Branch flow
 - **Production = `main`** (backend) / **`master`** (frontend). **QC = `QC`** in both repos.

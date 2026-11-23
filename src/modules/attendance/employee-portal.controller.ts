@@ -11,11 +11,12 @@ import { LeaveService } from './leave.service';
 import { HrRequestService } from './hr-request.service';
 import { PortalService } from './portal.service';
 import { MySalesService } from './my-sales.service';
+import { ProductionPortalService } from './production-portal.service';
 import { PermissionService } from './permission.service';
 import { PermissionBodyDto, PermissionPreviewQueryDto } from './dto/permission.dto';
 import { AppFeature, HrRequestStatus, LeaveRequestStatus, RequestSource, appFeaturesOf } from './attendance.enum';
 import { cairoToday } from './attendance-time.util';
-import { AppListQueryDto, MySalesQueryDto, HrRequestBodyDto, LeavePreviewQueryDto, LeaveRequestBodyDto } from './dto/leave.dto';
+import { AppListQueryDto, MySalesQueryDto, HrRequestBodyDto, LeavePreviewQueryDto, LeaveRequestBodyDto, ProductionListQueryDto, ProductionStageMoveDto } from './dto/leave.dto';
 
 /** «بوابة الموظف» — home summary, leave, HR requests, product catalog, customer balances. */
 @ApiTags('Employee App')
@@ -33,7 +34,50 @@ export class EmployeePortalController {
     private readonly sales: MySalesService,
     private readonly permissions: PermissionService,
     private readonly dataSource: DataSource,
+    private readonly productionPortal: ProductionPortalService,
   ) {}
+
+  // ── «التصنيع» (operations supervisor) ──
+  @Get('production/orders')
+  @RequireAppFeature(AppFeature.PRODUCTION)
+  @ApiOperation({ summary: 'أوامر التصنيع الداخلي في فروعي' })
+  productionOrders(@CurrentEmployee() e: Employee, @Query() q: ProductionListQueryDto) {
+    return this.productionPortal.list(e, q);
+  }
+
+  @Get('production/options')
+  @RequireAppFeature(AppFeature.PRODUCTION)
+  productionOptions(@CurrentEmployee() e: Employee) {
+    return this.productionPortal.options(e);
+  }
+
+  @Get('production/orders/:id')
+  @RequireAppFeature(AppFeature.PRODUCTION)
+  productionOrder(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string) {
+    return this.productionPortal.detail(e, id);
+  }
+
+  @Post('production/orders/:id/start')
+  @HttpCode(200)
+  @RequireAppFeature(AppFeature.PRODUCTION)
+  @ResponseMessage('تم بدء تنفيذ الأمر')
+  productionStart(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string) {
+    return this.productionPortal.startOrder(e, id);
+  }
+
+  @Post('production/orders/:id/stages/:stageId/:action')
+  @HttpCode(200)
+  @RequireAppFeature(AppFeature.PRODUCTION)
+  productionMove(
+    @CurrentEmployee() e: Employee,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('stageId', ParseUUIDPipe) stageId: string,
+    @Param('action') action: string,
+    @Body() dto: ProductionStageMoveDto,
+  ) {
+    if (action !== 'start' && action !== 'complete' && action !== 'undo') throw new NotFoundException();
+    return this.productionPortal.move(e, id, stageId, action, dto);
+  }
 
   @Get('home')
   @ApiOperation({ summary: 'ملخص الرئيسية: حالة اليوم، الطلبات المفتوحة، رصيد الإجازات' })

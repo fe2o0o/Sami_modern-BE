@@ -38,6 +38,7 @@ export enum JournalSourceType {
   PAYROLL = 'payroll',
   EMPLOYEE_ADVANCE = 'employee_advance',
   EMPLOYEE_CUSTODY = 'employee_custody',
+  MANUFACTURING_WAGE_PAYMENT = 'manufacturing_wage_payment',
 }
 
 export const JOURNAL_ENTRY_STATUS_LABELS: Record<JournalEntryStatus, string> = {
@@ -64,6 +65,7 @@ export const JOURNAL_SOURCE_TYPE_LABELS: Record<JournalSourceType, string> = {
   [JournalSourceType.PAYROLL]: 'مسير رواتب',
   [JournalSourceType.EMPLOYEE_ADVANCE]: 'سلفة موظف',
   [JournalSourceType.EMPLOYEE_CUSTODY]: 'عهدة موظف',
+  [JournalSourceType.MANUFACTURING_WAGE_PAYMENT]: 'صرف أجور تصنيع',
 };
 
 /**

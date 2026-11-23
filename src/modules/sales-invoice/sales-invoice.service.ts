@@ -675,7 +675,8 @@ export class SalesInvoiceService {
       item.specifications = dto.specifications ?? null;
       const isMfg = lineType === SalesLineType.MANUFACTURING;
       item.factorySupplierId = isMfg ? dto.factorySupplierId ?? null : null;
-      item.manufacturingFee = isMfg ? round2(dto.manufacturingFee ?? 0) : 0;
+      // The fee is what an external factory charges; an in-house line carries none.
+      item.manufacturingFee = isMfg && item.factorySupplierId ? round2(dto.manufacturingFee ?? 0) : 0;
       item.productCode = product.code;
       item.productName = product.name;
       item.unitName = unitId ? unitById.get(unitId)?.name ?? null : null;

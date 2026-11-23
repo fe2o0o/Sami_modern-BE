@@ -1,3 +1,4 @@
+import { ManufacturingStageService } from './manufacturing-stage.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { isWithinBranchScope } from '../../common/utils/branch-scope.util';
@@ -15,6 +16,8 @@ import { AccountingPeriod } from '../accounting-period/entities/accounting-perio
 import { SalesDeliveryItem } from '../sales-delivery/entities/sales-delivery-item.entity';
 import { SalesLineType } from '../sales-invoice/enums/sales-invoice.enum';
 import { StockLineInput, StockService } from '../stock/stock.service';
+import { WarehouseStock } from '../stock/entities/warehouse-stock.entity';
+import { Warehouse } from '../warehouse/entities/warehouse.entity';
 import { StockMovementType } from '../stock/enums/stock.enum';
 import { JournalEntryService, JournalLineInput } from '../journal-entry/journal-entry.service';
 import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
@@ -62,6 +65,7 @@ export class ManufacturingProductionService {
     private readonly journalService: JournalEntryService,
     private readonly supplierLedger: SupplierLedgerService,
     private readonly dataSource: DataSource,
+    private readonly stages: ManufacturingStageService,
   ) {}
 
   /** Subledger/journal narration: order · product · customer · invoice. */
@@ -77,9 +81,10 @@ export class ManufacturingProductionService {
       const order = await manager.findOne(ManufacturingOrder, { where: { id: orderId }, lock: { mode: 'pessimistic_write' } });
       if (!order || !isWithinBranchScope(order.branchId, branchScope)) throw new NotFoundException('لم يتم العثور على أمر التصنيع');
       if (order.status !== ManufacturingOrderStatus.NEW) throw new BadRequestException('يمكن بدء التنفيذ لأمر جديد فقط');
+      // Only a factory order carries a fee (what the factory is owed); in-house
+      // orders cost components + workers' wages (booked per stage) — no fee.
+      if (!order.factorySupplierId) order.manufacturingFee = 0;
       const fee = round2(order.manufacturingFee ?? 0);
-      // A factory order must carry its fee (it is what the factory is owed);
-      // an in-house order may start with no fee at all.
       if (order.factorySupplierId && fee <= 0) {
         throw new BadRequestException('حدد رسوم التصنيع قبل بدء التنفيذ — تُرحَّل على المورّد عند البدء');
       }
@@ -158,6 +163,10 @@ export class ManufacturingProductionService {
           );
         }
       }
+
+      // The components are held for this order from now on: still on hand, but no
+      // longer free for invoices / transfers / other orders. Production issues them.
+      await this.reserveComponentsWithin(order, manager);
 
       order.status = ManufacturingOrderStatus.IN_PROGRESS;
       order.startedAt = order.startedAt ?? new Date();
@@ -328,8 +337,9 @@ export class ManufacturingProductionService {
 
       // Undo whatever "start" posted (fee → product cost / supplier or internal
       // fee account) by mirroring that journal, so the reversal always matches it.
-      if (order.feeJournalEntryId) {
-        // The start entry plus any fee adjustments made while in progress — all
+      const wagesBooked = await this.stages.hasBookedWages(order.id, manager);
+      if (order.feeJournalEntryId || wagesBooked) {
+        // The start entry plus any fee adjustments / stage wages made while in progress — all
         // posted, not-yet-reversed manufacturing entries of this (unproduced) order.
         const feeEntries = await manager.getRepository(JournalEntry).find({
           where: {
@@ -340,7 +350,7 @@ export class ManufacturingProductionService {
           order: { createdAt: 'ASC' },
         });
         const toReverse = feeEntries.filter((e) => !e.reversalOfJournalEntryId);
-        if (!toReverse.some((e) => e.id === order.feeJournalEntryId)) {
+        if (order.feeJournalEntryId && !toReverse.some((e) => e.id === order.feeJournalEntryId)) {
           throw new BadRequestException('تعذّر إيجاد قيد رسوم التصنيع الأصلي');
         }
         const fee = round2(order.manufacturingFee ?? 0); // current fee = start fee ± adjustments
@@ -366,6 +376,7 @@ export class ManufacturingProductionService {
                 credit: l.debit,
                 description: l.description ? `عكس: ${l.description}` : description,
                 supplierId: l.supplierId,
+                employeeId: l.employeeId,
                 productId: l.productId,
                 warehouseId: l.warehouseId,
               })),
@@ -376,7 +387,8 @@ export class ManufacturingProductionService {
           );
           await this.journalService.markEntryReversed(original.id, reversal.id, 'إلغاء أمر التصنيع', actorId, manager);
         }
-        if (order.factorySupplierId) {
+        if (wagesBooked) await this.stages.clearBookedWages(order.id, manager);
+        if (order.factorySupplierId && order.feeJournalEntryId) {
           await this.supplierLedger.record(
             {
               supplierId: order.factorySupplierId,
@@ -394,6 +406,9 @@ export class ManufacturingProductionService {
           );
         }
       }
+
+      // The held components are free again.
+      await this.releaseComponentsWithin(order.id, manager);
 
       // Material bought straight onto the order still exists → into a warehouse at its cost.
       await this.releaseDirectMaterialsWithin(order, manager, {
@@ -507,6 +522,7 @@ export class ManufacturingProductionService {
               credit: l.debit,
               description: l.description ? `عكس: ${l.description}` : description,
               supplierId: l.supplierId,
+              employeeId: l.employeeId,
               productId: l.productId,
               warehouseId: l.warehouseId,
             })),
@@ -517,6 +533,8 @@ export class ManufacturingProductionService {
         );
         await this.journalService.markEntryReversed(original.id, reversal.id, 'عكس إنتاج أمر التصنيع', actorId, manager);
       }
+      // Stage wages were among the mirrored entries → no longer owed to the workers.
+      await this.stages.clearBookedWages(order.id, manager);
 
       // 3b) Material bought straight onto the order: its cost left the warehouse inside the
       //     finished product (step 1) but still sits in the product cost account → it goes
@@ -587,6 +605,12 @@ export class ManufacturingProductionService {
         throw new BadRequestException('ابدأ التنفيذ أولاً — تنفيذ الإنتاج متاح للأوامر قيد التنفيذ فقط');
       }
       if (order.quantity <= 0) throw new BadRequestException('كمية الإنتاج غير صالحة');
+      // Internal production stages: the product goes to the warehouse only once all are done.
+      await this.stages.assertAllDone(order.id, manager);
+
+      // The order's own hold is released first, so its components can be issued below
+      // (the issue still refuses stock reserved for invoices / other orders).
+      await this.releaseComponentsWithin(order.id, manager, order.components);
 
       // Components: an optional override at production time, else the stored BOM.
       const components = dto.components?.length
@@ -604,7 +628,9 @@ export class ManufacturingProductionService {
       // the difference is posted here as an adjustment (product cost ↔ supplier/fee acc).
       const feeBooked = !!order.feeJournalEntryId;
       const bookedFee = feeBooked ? round2(order.manufacturingFee ?? 0) : 0;
-      const fee = round2(dto.manufacturingFee ?? order.manufacturingFee ?? 0);
+      // In-house production carries no fee (an older order whose fee was booked at start keeps it).
+      const withFactory = feeBooked ? !!order.factorySupplierId : !!(dto.factorySupplierId ?? order.factorySupplierId);
+      const fee = feeBooked || withFactory ? round2(dto.manufacturingFee ?? order.manufacturingFee ?? 0) : 0;
       const feeDiff = feeBooked ? round2(fee - bookedFee) : 0;
       if (fee < 0) throw new BadRequestException('رسوم التصنيع لا يمكن أن تكون سالبة');
       const factoryId = feeBooked ? order.factorySupplierId : (dto.factorySupplierId ?? order.factorySupplierId ?? null);
@@ -615,8 +641,10 @@ export class ManufacturingProductionService {
       }
       // Raw material bought straight onto the order (already in the product cost account).
       const directCost = await directMaterialCostOf(manager, order.id);
-      // A production must have something to it: components, a fee or direct material.
-      if (!components.length && fee <= 0 && directCost <= 0) {
+      // Workers' wages booked on the stages (already in the product cost account too).
+      const laborCost = await this.stages.laborCostOf(order.id, manager);
+      // A production must have something to it: components, a fee, direct material or wages.
+      if (!components.length && fee <= 0 && directCost <= 0 && laborCost <= 0) {
         throw new BadRequestException('لا يمكن التصنيع بدون مكوّنات وبدون رسوم — أضف مكوّنات أو رسوم تصنيع');
       }
 
@@ -701,15 +729,15 @@ export class ManufacturingProductionService {
       // Cost = consumed components + manufacturing fee + material bought straight onto
       // the order (exact purchase cost). The manufactured product's own master cost
       // price is NOT used — its value is what goes into it here.
-      const totalCost = round2(componentCost + fee + directCost);
+      const totalCost = round2(componentCost + fee + directCost + laborCost);
       const unitCost = round2(totalCost / order.quantity);
 
       // 2) Produce the finished product into the warehouse at the computed cost.
-      //    Made by an EXTERNAL FACTORY for a customer (still owed on its delivery order) → the separate
+      //    Made for a customer (still owed on its delivery order) → the separate
       //    «مصنّع لعملاء» balance: not for sale, not averaged, leaves at this cost.
       //    Anything not owed (made for stock, or the customer cancelled part) →
-      //    regular stock, averaged in like any receipt. Internal orders → regular stock as before.
-      const owedLines = order.salesInvoiceItemId && order.factorySupplierId
+      //    regular stock, averaged in like any receipt.
+      const owedLines = order.salesInvoiceItemId
         ? await manager.getRepository(SalesDeliveryItem).find({ where: { salesInvoiceItemId: order.salesInvoiceItemId, lineType: SalesLineType.MANUFACTURING } })
         : [];
       const owedNow = round3(owedLines.reduce((s, l) => s + Math.max(0, (Number(l.orderedQuantity) || 0) - (Number(l.deliveredQuantity) || 0) - (Number(l.cancelledQuantity) || 0)), 0));
@@ -836,6 +864,7 @@ export class ManufacturingProductionService {
       order.factorySupplierId = factoryId;
       order.factorySupplierName = supplier?.name ?? order.factorySupplierName ?? null;
       order.directMaterialCost = directCost;
+      order.laborCost = laborCost;
       order.totalCost = totalCost;
       order.journalEntryId = journal?.id ?? null;
       order.accountingPeriodId = period.id;
@@ -862,6 +891,92 @@ export class ManufacturingProductionService {
         relations: { components: true },
       }) as Promise<ManufacturingOrder>;
     });
+  }
+
+  // =========================================================
+  // COMPONENT RESERVATIONS — held from START until PRODUCE / CANCEL
+  // =========================================================
+  /**
+   * Hold each component line of the order in its warehouse (soft reservation:
+   * `reservedQuantity` on the balance — no movement, no entry). A line without a
+   * warehouse takes the one with the most FREE stock of it (the order's branch
+   * first) and keeps it, so production consumes from where it was held. Holding
+   * more than is free is allowed (material still to be bought), like invoices.
+   * `strict` = a line with no warehouse and no stock anywhere is refused; off →
+   * that line is just not held.
+   */
+  async reserveComponentsWithin(order: ManufacturingOrder, manager: EntityManager, opts: { strict?: boolean } = {}): Promise<void> {
+    const strict = opts.strict ?? true;
+    const repo = manager.getRepository(ManufacturingOrderComponent);
+    const rows = await repo.find({ where: { manufacturingOrderId: order.id } });
+    const changed: ManufacturingOrderComponent[] = [];
+    for (const c of rows) {
+      const quantity = round3(Number(c.quantity) || 0);
+      if (quantity <= 0 || (Number(c.reservedQuantity) || 0) > 0) continue;
+      let warehouseId = c.warehouseId ?? order.warehouseId ?? null;
+      if (!warehouseId) {
+        warehouseId = await this.freestWarehouseOf(c.componentProductId, order.branchId ?? null, manager);
+        if (warehouseId) c.warehouseId = warehouseId;
+      }
+      if (!warehouseId) {
+        if (!strict) continue;
+        throw new BadRequestException(
+          `حدد المخزن الذي يُصرف منه المكوّن «${c.componentProductName ?? ''}» (لا يوجد له رصيد في أي مخزن) — المكوّنات تُحجز عند بدء التنفيذ`,
+        );
+      }
+      await this.stockService.reserve([{ warehouseId, productId: c.componentProductId, productName: c.componentProductName ?? undefined, quantity }], manager);
+      c.reservedQuantity = quantity;
+      c.reservedWarehouseId = warehouseId;
+      changed.push(c);
+    }
+    if (changed.length) await repo.save(changed);
+  }
+
+  /**
+   * Release whatever the order's component lines hold. `rows` = already-loaded
+   * entities to update in place (so a later save of them keeps the release).
+   */
+  async releaseComponentsWithin(orderId: string, manager: EntityManager, rows?: ManufacturingOrderComponent[]): Promise<void> {
+    const repo = manager.getRepository(ManufacturingOrderComponent);
+    const list = rows ?? (await repo.find({ where: { manufacturingOrderId: orderId } }));
+    const changed: ManufacturingOrderComponent[] = [];
+    for (const c of list) {
+      const held = round3(Number(c.reservedQuantity) || 0);
+      if (held <= 0) continue;
+      if (c.reservedWarehouseId) {
+        await this.stockService.releaseReservation([{ warehouseId: c.reservedWarehouseId, productId: c.componentProductId, quantity: held }], manager);
+      }
+      c.reservedQuantity = 0;
+      c.reservedWarehouseId = null;
+      changed.push(c);
+    }
+    if (changed.length) await repo.save(changed);
+  }
+
+  /** Re-hold an in-progress order's components after its lines / quantities changed. */
+  async rereserveComponentsWithin(orderId: string, manager: EntityManager, opts: { strict?: boolean } = {}): Promise<void> {
+    const order = await manager.findOne(ManufacturingOrder, { where: { id: orderId } });
+    await this.releaseComponentsWithin(orderId, manager);
+    if (order?.status === ManufacturingOrderStatus.IN_PROGRESS) await this.reserveComponentsWithin(order, manager, opts);
+  }
+
+  /** The active warehouse with the most free stock of a product (the branch's own first). */
+  private async freestWarehouseOf(productId: string, branchId: string | null, manager: EntityManager): Promise<string | null> {
+    const qb = manager
+      .getRepository(WarehouseStock)
+      .createQueryBuilder('s')
+      .innerJoin(Warehouse, 'w', 'w.id = s.warehouseId AND w.isActive = 1')
+      .select('s.warehouseId', 'warehouseId')
+      .addSelect(branchId ? 'CASE WHEN w.branchId = :branchId THEN 0 ELSE 1 END' : '0', 'away')
+      .addSelect('s.quantity - s.reservedQuantity', 'free')
+      .where('s.productId = :productId', { productId })
+      .andWhere('s.quantity - s.reservedQuantity > 0')
+      .orderBy('away', 'ASC')
+      .addOrderBy('free', 'DESC')
+      .limit(1);
+    if (branchId) qb.setParameter('branchId', branchId);
+    const row = await qb.getRawOne<{ warehouseId: string }>();
+    return row?.warehouseId ?? null;
   }
 
   /** Replace the stored components with an at-production override. */
@@ -929,7 +1044,8 @@ export class ManufacturingProductionService {
       const cost = (await unitCostsOf(manager, [c.componentProductId], c.warehouseId ?? null)).get(c.componentProductId)?.cost ?? 0;
       components += (Number(c.quantity) || 0) * cost;
     }
-    return round2(components + (Number(order.manufacturingFee) || 0) + (Number(order.directMaterialCost) || 0));
+    const labor = await this.stages.plannedLaborOf(order, manager);
+    return round2(components + (Number(order.manufacturingFee) || 0) + (Number(order.directMaterialCost) || 0) + labor);
   }
 
   // =========================================================

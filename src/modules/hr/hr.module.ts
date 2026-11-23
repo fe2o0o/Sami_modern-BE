@@ -1,3 +1,6 @@
+import { ManufacturingWagePayment } from './entities/manufacturing-wage-payment.entity';
+import { ManufacturingWageService } from './manufacturing-wage.service';
+import { ManufacturingWageController } from './manufacturing-wage.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Employee } from '../employee/entities/employee.entity';
@@ -34,7 +37,7 @@ import { EmployeeHrController } from './employee-hr.controller';
     TypeOrmModule.forFeature([
       Employee, Department, JobGrade, EmployeeStatusChange, EmployeeDocument, PayComponent, SalaryPackage, SalaryPackageLine,
       EmployeeAdvance, EmployeeAdvanceInstallment, EmployeeAdvanceRepayment, EmployeeCustody, EmployeeCustodySettlement,
-      PayrollRun, PayrollLine, PayrollPayment,
+      PayrollRun, PayrollLine, PayrollPayment, ManufacturingWagePayment,
     ]),
     CodeSettingModule,
     SequenceModule,
@@ -42,8 +45,8 @@ import { EmployeeHrController } from './employee-hr.controller';
     TreasuryModule,
     BankAccountModule,
   ],
-  controllers: [HrController, EmployeeHrController, HrMoneyController, PayrollController],
-  providers: [DepartmentService, JobGradeService, EmployeeHrService, SalaryService, HrPostingHelper, AdvanceService, CustodyService, EmployeeStatementService, PayrollService],
+  controllers: [HrController, EmployeeHrController, HrMoneyController, PayrollController, ManufacturingWageController],
+  providers: [DepartmentService, JobGradeService, EmployeeHrService, SalaryService, HrPostingHelper, AdvanceService, CustodyService, EmployeeStatementService, PayrollService, ManufacturingWageService],
   exports: [EmployeeHrService, SalaryService, AdvanceService],
 })
 export class HrModule {}

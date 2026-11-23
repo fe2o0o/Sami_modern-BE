@@ -53,6 +53,12 @@ export enum AppFeature {
   SALES = 'sales',
   /** Inside «مبيعاتي»: also see every employee's sales (no commissions). */
   SALES_ALL = 'sales_all',
+  /** «التصنيع»: the operations supervisor follows internal orders and moves their stages. */
+  PRODUCTION = 'production',
+  /** Inside «أوامر التصنيع»: delivery dates and the «late» flag. */
+  PRODUCTION_DATES = 'production_dates',
+  /** Inside «أوامر التصنيع»: every branch's orders (not only the employee's branches). */
+  PRODUCTION_ALL = 'production_all',
 }
 export const DEFAULT_APP_FEATURES: AppFeature[] = [AppFeature.ATTENDANCE, AppFeature.LEAVE, AppFeature.REQUESTS];
 
@@ -61,7 +67,13 @@ export function appFeaturesOf(e: { appPermissions?: string[] | null }): AppFeatu
   const all = Object.values(AppFeature) as string[];
   const list = (e.appPermissions ?? DEFAULT_APP_FEATURES).filter((f) => all.includes(f)) as AppFeature[];
   return list.filter((f) =>
-    f === AppFeature.PRICES || f === AppFeature.STOCK ? list.includes(AppFeature.PRODUCTS) : f === AppFeature.SALES_ALL ? list.includes(AppFeature.SALES) : true,
+    f === AppFeature.PRICES || f === AppFeature.STOCK
+      ? list.includes(AppFeature.PRODUCTS)
+      : f === AppFeature.SALES_ALL
+        ? list.includes(AppFeature.SALES)
+        : f === AppFeature.PRODUCTION_DATES || f === AppFeature.PRODUCTION_ALL
+          ? list.includes(AppFeature.PRODUCTION)
+          : true,
   );
 }
 

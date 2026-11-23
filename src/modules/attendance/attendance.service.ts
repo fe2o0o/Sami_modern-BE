@@ -169,6 +169,15 @@ export class AttendanceService {
   }
 
   // ── employees ────────────────────────────────────────
+  /** Id + name + served branches of an employee (empty branches = serves all). */
+  async employeeBrief(employeeId: string): Promise<{ name: string; branchIds: string[] }> {
+    const [emp, rows] = await Promise.all([
+      this.dataSource.getRepository(Employee).findOne({ where: { id: employeeId }, select: { id: true, name: true } }),
+      this.dataSource.query('SELECT branch_id AS branchId FROM employee_branches WHERE employee_id = ?', [employeeId]) as Promise<{ branchId: string }[]>,
+    ]);
+    return { name: emp?.name ?? '', branchIds: rows.map((r) => r.branchId) };
+  }
+
   /** Employees the caller can see: serving a branch in scope, or serving all branches. */
   scopedEmployees(scope: BranchScope, branchId?: string): SelectQueryBuilder<Employee> {
     const qb = this.dataSource.getRepository(Employee).createQueryBuilder('e');
