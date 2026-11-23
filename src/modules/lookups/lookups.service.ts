@@ -187,10 +187,11 @@ export class LookupsService {
 
   /** Active products labelled `code - name` (for inventory/document lines). */
   /** `unitCost` (stock average, else cost price) drives estimated BOM costs in editors. */
-  async products(): Promise<Array<LookupItem & { nameEn: string | null; unitCost: number }>> {
+  /** `code` + `barcode` ride along so product pickers can search by them (barcode scanner). */
+  async products(): Promise<Array<LookupItem & { nameEn: string | null; unitCost: number; code: string; barcode: string | null }>> {
     const rows = await this.productRepository.find({
       where: { isActive: true },
-      select: { id: true, code: true, name: true, nameEn: true },
+      select: { id: true, code: true, name: true, nameEn: true, barcode: true },
       order: { code: 'ASC' },
     });
     const costs = await productUnitCosts(this.productRepository.manager);
@@ -199,6 +200,8 @@ export class LookupsService {
       name: `${r.code} - ${r.name}`,
       nameEn: r.nameEn ? `${r.code} - ${r.nameEn}` : null,
       unitCost: costs.get(r.id) ?? 0,
+      code: r.code,
+      barcode: r.barcode ?? null,
     }));
   }
 

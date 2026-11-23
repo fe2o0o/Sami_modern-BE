@@ -60,6 +60,8 @@ export interface PurchaseInvoiceListItem {
 export interface PurchaseProductOption {
   id: string;
   code: string;
+  /** Searchable in the picker (barcode scanner). */
+  barcode: string | null;
   name: string;
   unitId: string | null;
   unitName: string | null;
@@ -418,6 +420,7 @@ export class PurchaseInvoiceService {
     return products.map((p) => ({
       id: p.id,
       code: p.code,
+      barcode: p.barcode ?? null,
       name: p.name,
       unitId: p.unitId,
       unitName: p.unit?.name ?? null,

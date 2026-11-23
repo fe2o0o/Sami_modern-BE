@@ -67,6 +67,8 @@ export interface SalesInvoiceListItem {
 export interface SaleProductOption {
   id: string;
   code: string;
+  /** Searchable in the picker (barcode scanner). */
+  barcode: string | null;
   name: string;
   productType: string;
   unitId: string | null;
@@ -547,6 +549,7 @@ export class SalesInvoiceService {
     return products.map((p) => ({
       id: p.id,
       code: p.code,
+      barcode: p.barcode ?? null,
       name: p.name,
       productType: p.productType,
       unitId: p.unitId,

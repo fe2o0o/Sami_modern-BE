@@ -704,6 +704,8 @@ export class StockService {
   ): Promise<
     {
       productId: string; productCode: string | null; productName: string | null; unitName: string | null;
+      /** Searchable in product pickers (barcode scanner). */
+      barcode: string | null;
       avgCost: number; quantity: number;
       /** Reserved for posted, undelivered sales invoices. */
       reservedQuantity: number;
@@ -719,6 +721,7 @@ export class StockService {
       .select('stock.productId', 'productId')
       .addSelect('product.code', 'productCode')
       .addSelect('product.name', 'productName')
+      .addSelect('product.barcode', 'barcode')
       .addSelect('unit.name', 'unitName')
       .addSelect('stock.avgCost', 'avgCost')
       .addSelect('stock.quantity', 'quantity')
@@ -731,6 +734,7 @@ export class StockService {
       productId: string;
       productCode: string | null;
       productName: string | null;
+      barcode: string | null;
       unitName: string | null;
       avgCost: string;
       quantity: string;
@@ -740,6 +744,7 @@ export class StockService {
       productId: r.productId,
       productCode: r.productCode ?? null,
       productName: r.productName ?? null,
+      barcode: r.barcode ?? null,
       unitName: r.unitName ?? null,
       avgCost: Number(r.avgCost ?? 0),
       quantity: Number(r.quantity ?? 0),
