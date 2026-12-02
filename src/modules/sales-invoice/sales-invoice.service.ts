@@ -17,6 +17,8 @@ import { SalesInvoice } from './entities/sales-invoice.entity';
 import { SalesInvoiceItem } from './entities/sales-invoice-item.entity';
 import { SalesInvoiceItemComponent } from './entities/sales-invoice-item-component.entity';
 import { SalesInvoiceCommission } from './entities/sales-invoice-commission.entity';
+import { SalesReturn } from '../sales-return/entities/sales-return.entity';
+import { SalesReturnStatus } from '../sales-return/enums/sales-return.enum';
 import {
   SalesCommissionType,
   SalesInvoiceStatus,
@@ -432,7 +434,7 @@ export class SalesInvoiceService {
       .setParameter('basis', basis)
       .getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(raw?.[k] ?? 0) || 0;
-    const ledger = await this.customerLedgerFigures(query);
+    const [ledger, ret] = await Promise.all([this.customerLedgerFigures(query), this.returnedFigures(query, branchScope, basis)]);
     const total = round2(n('total'));
     const basisCount = basis === SalesInvoiceStatus.POSTED ? n('posted') : n('cnt');
     return {
@@ -447,10 +449,45 @@ export class SalesInvoiceService {
       totalAmount: total,
       paidAmount: round2(n('paid')),
       remainingAmount: round2(n('remaining')),
+      returnsCount: ret.count,
+      returnsAmount: ret.total,
+      returnsTaxable: ret.taxable,
+      netAmount: round2(total - ret.total),
+      netTaxable: round2(n('taxable') - ret.taxable),
       customersBalance: ledger.balance,
       customerPayments: ledger.payments,
       averageInvoice: basisCount ? round2(total / basisCount) : 0,
     };
+  }
+
+  /**
+   * Returns booked against the listed invoices: POSTED returns dated in the
+   * period (by return date — same rule as the reports), on invoices that match
+   * the list's other filters. Only meaningful for the posted basis.
+   */
+  private async returnedFigures(query: SalesInvoiceQueryDto, branchScope: BranchScope, basis: string): Promise<{ count: number; total: number; taxable: number }> {
+    if (basis !== SalesInvoiceStatus.POSTED) return { count: 0, total: 0, taxable: 0 };
+    const inv = this.invoiceRepository.createQueryBuilder('si').select('si.id');
+    this.applyListFilters(
+      inv,
+      { ...query, status: undefined, dateFrom: undefined, dateTo: undefined, fiscalYearId: undefined, accountingPeriodId: undefined } as SalesInvoiceQueryDto,
+      branchScope,
+    );
+    const qb = this.dataSource
+      .getRepository(SalesReturn)
+      .createQueryBuilder('rt')
+      .select('COUNT(*)', 'cnt')
+      .addSelect('COALESCE(SUM(rt.totalAmount), 0)', 'total')
+      .addSelect('COALESCE(SUM(rt.taxableAmount), 0)', 'taxable')
+      .where('rt.status = :rtPosted', { rtPosted: SalesReturnStatus.POSTED })
+      .andWhere(`rt.salesInvoiceId IN (${inv.getQuery()})`)
+      .setParameters(inv.getParameters());
+    if (query.dateFrom) qb.andWhere('rt.returnDate >= :rtFrom', { rtFrom: query.dateFrom });
+    if (query.dateTo) qb.andWhere('rt.returnDate <= :rtTo', { rtTo: query.dateTo });
+    if (query.fiscalYearId) qb.andWhere('rt.fiscalYearId = :rtFy', { rtFy: query.fiscalYearId });
+    if (query.accountingPeriodId) qb.andWhere('rt.accountingPeriodId = :rtAp', { rtAp: query.accountingPeriodId });
+    const r = await qb.getRawOne<{ cnt: string; total: string; taxable: string }>();
+    return { count: Number(r?.cnt ?? 0) || 0, total: round2(Number(r?.total ?? 0)), taxable: round2(Number(r?.taxable ?? 0)) };
   }
 
   /** Invoice lines cancelled from the delivery order, with the credit note that covered them. */

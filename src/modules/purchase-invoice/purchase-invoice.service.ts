@@ -8,6 +8,8 @@ import { BranchScope, applyBranchScope, isWithinBranchScope, resolveWriteBranch 
 import { Brackets, DataSource, In, Repository } from 'typeorm';
 import { PurchaseInvoice } from './entities/purchase-invoice.entity';
 import { PurchaseInvoiceItem } from './entities/purchase-invoice-item.entity';
+import { PurchaseReturn } from '../purchase-return/entities/purchase-return.entity';
+import { PurchaseReturnStatus } from '../purchase-return/enums/purchase-return.enum';
 import { LandedAllocation, PurchaseLandedExpense, allocateLandedCosts } from './landed-cost.util';
 import { Treasury } from '../treasury/entities/treasury.entity';
 import { BankAccount } from '../bank-account/entities/bank-account.entity';
@@ -267,6 +269,7 @@ export class PurchaseInvoiceService {
       .setParameter('basis', basis)
       .getRawOne<Record<string, string | null>>();
     const n = (k: string) => Number(raw?.[k] ?? 0) || 0;
+    const ret = await this.returnedFigures(query, branchScope, basis);
     const total = round2(n('total'));
     const basisCount = basis === PurchaseInvoiceStatus.POSTED ? n('posted') : n('cnt');
     return {
@@ -281,8 +284,43 @@ export class PurchaseInvoiceService {
       totalAmount: total,
       paidAmount: round2(n('paid')),
       remainingAmount: round2(n('remaining')),
+      returnsCount: ret.count,
+      returnsAmount: ret.total,
+      returnsTaxable: ret.taxable,
+      netAmount: round2(total - ret.total),
+      netTaxable: round2(n('taxable') - ret.taxable),
       averageInvoice: basisCount ? round2(total / basisCount) : 0,
     };
+  }
+
+  /**
+   * Returns booked against the listed invoices: POSTED returns dated in the
+   * period (by return date — same rule as the reports), on invoices that match
+   * the list's other filters. Only meaningful for the posted basis.
+   */
+  private async returnedFigures(query: PurchaseInvoiceQueryDto, branchScope: BranchScope, basis: string): Promise<{ count: number; total: number; taxable: number }> {
+    if (basis !== PurchaseInvoiceStatus.POSTED) return { count: 0, total: 0, taxable: 0 };
+    const inv = this.invoiceRepository.createQueryBuilder('pi').select('pi.id');
+    this.applyListFilters(
+      inv,
+      { ...query, status: undefined, dateFrom: undefined, dateTo: undefined, fiscalYearId: undefined, accountingPeriodId: undefined } as PurchaseInvoiceQueryDto,
+      branchScope,
+    );
+    const qb = this.dataSource
+      .getRepository(PurchaseReturn)
+      .createQueryBuilder('rt')
+      .select('COUNT(*)', 'cnt')
+      .addSelect('COALESCE(SUM(rt.totalAmount), 0)', 'total')
+      .addSelect('COALESCE(SUM(rt.taxableAmount), 0)', 'taxable')
+      .where('rt.status = :rtPosted', { rtPosted: PurchaseReturnStatus.POSTED })
+      .andWhere(`rt.purchaseInvoiceId IN (${inv.getQuery()})`)
+      .setParameters(inv.getParameters());
+    if (query.dateFrom) qb.andWhere('rt.returnDate >= :rtFrom', { rtFrom: query.dateFrom });
+    if (query.dateTo) qb.andWhere('rt.returnDate <= :rtTo', { rtTo: query.dateTo });
+    if (query.fiscalYearId) qb.andWhere('rt.fiscalYearId = :rtFy', { rtFy: query.fiscalYearId });
+    if (query.accountingPeriodId) qb.andWhere('rt.accountingPeriodId = :rtAp', { rtAp: query.accountingPeriodId });
+    const r = await qb.getRawOne<{ cnt: string; total: string; taxable: string }>();
+    return { count: Number(r?.cnt ?? 0) || 0, total: round2(Number(r?.total ?? 0)), taxable: round2(Number(r?.taxable ?? 0)) };
   }
 
   async findAll(
