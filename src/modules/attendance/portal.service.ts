@@ -65,7 +65,7 @@ export class PortalService {
       .select(['p.id', 'p.code', 'p.barcode', 'p.name', 'p.sellingPrice', 'p.trackInventory', 'c.id', 'c.name', 'u.id', 'u.name'])
       .where('p.isActive = 1');
     if (q.search?.trim()) {
-      qb.andWhere('(p.name LIKE :s OR p.code LIKE :s OR p.barcode = :exact OR p.nameEn LIKE :s)', { s: `%${q.search.trim()}%`, exact: q.search.trim() });
+      qb.andWhere('(p.name LIKE :s OR p.code LIKE :s OR p.barcode LIKE :s OR p.nameEn LIKE :s)', { s: `%${q.search.trim()}%` });
     }
     if (q.categoryId) qb.andWhere('p.categoryId = :cat', { cat: q.categoryId });
     if (q.inStock) {
