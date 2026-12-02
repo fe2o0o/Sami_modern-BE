@@ -163,6 +163,12 @@ export class InventoryAdjustmentService {
     applyBranchScope(qb, 'a.branchId', branchScope);
     if (query.search) qb.andWhere('a.adjustmentNumber LIKE :s', { s: `%${query.search}%` });
     if (query.warehouseId) qb.andWhere('a.warehouseId = :wh', { wh: query.warehouseId });
+    if (query.productId) {
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM inventory_adjustment_items fx WHERE fx.inventory_adjustment_id = a.id AND fx.product_id = :fpid AND fx.deleted_at IS NULL)',
+        { fpid: query.productId },
+      );
+    }
     if (query.fiscalYearId) qb.andWhere('a.fiscalYearId = :fy', { fy: query.fiscalYearId });
     if (query.status) qb.andWhere('a.status = :st', { st: query.status });
     if (query.dateFrom) qb.andWhere('a.adjustmentDate >= :df', { df: query.dateFrom });
@@ -189,6 +195,8 @@ export class InventoryAdjustmentService {
 
     const lineQb = this.repository.createQueryBuilder('a').innerJoin('a.items', 'it');
     this.applyListFilters(lineQb, query, branchScope);
+    // Product filter → quantities/values of that product's lines only.
+    if (query.productId) lineQb.andWhere('it.productId = :lpid', { lpid: query.productId });
     const lines = await lineQb
       .select(
         `COALESCE(SUM(CASE WHEN a.status = :basis AND it.adjustmentType = 'increase' THEN it.lineValue ELSE 0 END), 0)`,

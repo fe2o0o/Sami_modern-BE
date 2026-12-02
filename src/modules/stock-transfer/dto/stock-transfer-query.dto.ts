@@ -9,6 +9,11 @@ export class StockTransferQueryDto extends PaginationQueryDto {
   @IsUUID()
   warehouseId?: string;
 
+  @ApiPropertyOptional({ format: 'uuid', description: 'تصفية حسب المنتج' })
+  @IsOptional()
+  @IsUUID()
+  productId?: string;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID()

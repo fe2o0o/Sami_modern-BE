@@ -269,6 +269,12 @@ export class StockTransferService {
         }),
       );
     }
+    if (query.productId) {
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM stock_transfer_items fx WHERE fx.stock_transfer_id = t.id AND fx.product_id = :fpid AND fx.deleted_at IS NULL)',
+        { fpid: query.productId },
+      );
+    }
     if (query.fiscalYearId) qb.andWhere('t.fiscalYearId = :fy', { fy: query.fiscalYearId });
     if (query.status) qb.andWhere('t.status = :st', { st: query.status });
     if (query.dateFrom) qb.andWhere('t.transferDate >= :df', { df: query.dateFrom });
@@ -296,9 +302,12 @@ export class StockTransferService {
 
     const lineQb = this.repository.createQueryBuilder('t').innerJoin('t.items', 'it');
     this.applyListFilters(lineQb, query, branchScope);
+    // Product filter → quantities/value of that product's lines only.
+    if (query.productId) lineQb.andWhere('it.productId = :lpid', { lpid: query.productId });
     const lines = await lineQb
       .select(`COALESCE(SUM(CASE WHEN t.status = :basis THEN it.quantity ELSE 0 END), 0)`, 'qty')
       .addSelect(`COUNT(DISTINCT CASE WHEN t.status = :basis THEN it.productId END)`, 'products')
+      .addSelect(`COALESCE(SUM(CASE WHEN t.status = :basis THEN it.quantity * it.unitCost ELSE 0 END), 0)`, 'value')
       .setParameter('basis', basis)
       .getRawOne<Record<string, string | null>>();
 
@@ -312,7 +321,7 @@ export class StockTransferService {
       reversedCount: h('reversed'),
       totalQuantity: Math.round(l('qty') * 1000) / 1000,
       productsCount: l('products'),
-      totalValue: round2(h('value')),
+      totalValue: round2(query.productId ? l('value') : h('value')),
     };
   }
 

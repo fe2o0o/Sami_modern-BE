@@ -13,4 +13,9 @@ export class StockQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4', { message: 'معرّف التصنيف غير صالح' })
   categoryId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'تصفية حسب المنتج' })
+  @IsOptional()
+  @IsUUID()
+  productId?: string;
 }

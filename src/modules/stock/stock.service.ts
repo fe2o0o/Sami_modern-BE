@@ -602,7 +602,7 @@ export class StockService {
 
   /** Paginated on-hand balances, optionally filtered by warehouse and category (incl. subcategories). */
   async findAll(
-    query: PaginationQueryDto & { categoryId?: string },
+    query: PaginationQueryDto & { categoryId?: string; productId?: string },
     warehouseId?: string,
     branchScope: BranchScope = null,
   ): Promise<PaginatedResult<WarehouseStock>> {
@@ -613,7 +613,7 @@ export class StockService {
       .leftJoinAndSelect('product.unit', 'unit')
       .leftJoinAndSelect('stock.warehouse', 'warehouse');
 
-    this.applyBalanceFilters(qb, { search: query.search, warehouseId, categoryIds }, branchScope);
+    this.applyBalanceFilters(qb, { search: query.search, warehouseId, productId: query.productId, categoryIds }, branchScope);
 
     qb.orderBy('product.code', query.order);
     qb.skip(query.skip).take(query.perPage);
@@ -628,7 +628,7 @@ export class StockService {
    */
   private applyBalanceFilters(
     qb: ReturnType<Repository<WarehouseStock>['createQueryBuilder']>,
-    query: { search?: string; warehouseId?: string; categoryIds?: string[] | null },
+    query: { search?: string; warehouseId?: string; productId?: string; categoryIds?: string[] | null },
     branchScope: BranchScope,
   ): void {
     // Branch-restricted users only see stock in their own branch's warehouses.
@@ -636,6 +636,7 @@ export class StockService {
     if (query.warehouseId) {
       qb.andWhere('stock.warehouseId = :warehouseId', { warehouseId: query.warehouseId });
     }
+    if (query.productId) qb.andWhere('stock.productId = :productId', { productId: query.productId });
     if (query.search) {
       qb.andWhere('(product.code LIKE :s OR product.name LIKE :s)', {
         s: `%${query.search}%`,
@@ -662,7 +663,7 @@ export class StockService {
       .leftJoin('stock.product', 'product')
       .leftJoin('stock.warehouse', 'warehouse');
     const categoryIds = await this.categorySubtree(query.categoryId);
-    this.applyBalanceFilters(qb, { search: query.search, warehouseId: query.warehouseId, categoryIds }, branchScope);
+    this.applyBalanceFilters(qb, { search: query.search, warehouseId: query.warehouseId, productId: query.productId, categoryIds }, branchScope);
     const raw = await qb
       .select('COUNT(*)', 'cnt')
       .addSelect('COUNT(DISTINCT stock.productId)', 'products')
