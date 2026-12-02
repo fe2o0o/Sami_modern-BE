@@ -33,6 +33,10 @@ export interface CommissionReportRow {
   returnsCount: number;
   /** totalCommission − returnedCommission. */
   netCommission: number;
+  /** Sales value (before VAT) of the returns posted in the period on the employee's invoices. */
+  returnedSales: number;
+  /** totalSales − returnedSales. */
+  netSales: number;
 }
 
 export interface CommissionReport {
@@ -43,6 +47,10 @@ export interface CommissionReport {
   totalReturned: number;
   totalNet: number;
   totalSales: number;
+  /** Sales value of the returns posted in the period (each return counted once). */
+  totalReturnedSales: number;
+  /** totalSales − totalReturnedSales. */
+  totalNetSales: number;
 }
 
 /** A sales return that took back part of an employee's commission. */
@@ -225,6 +233,23 @@ export class EmployeeCommissionReportService {
     );
     for (const [id, r] of returned) if (!byEmployee.has(id)) byEmployee.set(id, { name: r.employeeName, lines: [] });
 
+    // Returned sales value: returnedBase is the whole return's base, repeated on each
+    // commission line — take it once per (employee, return), and once per return overall.
+    const baseQb = this.returnedQuery(query, branchScope)
+      .select('rc.employeeId', 'employeeId')
+      .addSelect('rc.salesReturnId', 'returnId')
+      .addSelect('MAX(rc.returnedBase)', 'base')
+      .groupBy('rc.employeeId')
+      .addGroupBy('rc.salesReturnId');
+    if (query.employeeId) baseQb.andWhere('rc.employeeId = :eid', { eid: query.employeeId });
+    const baseRows = await baseQb.getRawMany<{ employeeId: string; returnId: string; base: string }>();
+    const returnedSalesBy = new Map<string, number>();
+    const returnBase = new Map<string, number>();
+    for (const b of baseRows) {
+      returnedSalesBy.set(b.employeeId, (returnedSalesBy.get(b.employeeId) ?? 0) + Number(b.base));
+      returnBase.set(b.returnId, Number(b.base));
+    }
+
     const rows: CommissionReportRow[] = [...byEmployee.entries()]
       .map(([employeeId, e]) => {
         const agg = aggregate(
@@ -244,6 +269,8 @@ export class EmployeeCommissionReportService {
           returnedCommission: back,
           returnsCount: Number(returned.get(employeeId)?.returnsCount ?? 0),
           netCommission: round2(agg.totalCommission - back),
+          returnedSales: round2(returnedSalesBy.get(employeeId) ?? 0),
+          netSales: round2(agg.totalSales - (returnedSalesBy.get(employeeId) ?? 0)),
         };
       })
       .sort((a, b) => b.netCommission - a.netCommission);
@@ -254,7 +281,18 @@ export class EmployeeCommissionReportService {
     const invoiceSales = new Map(raw.map((r) => [r.invoiceId, Number(r.taxableAmount)]));
     const totalSales = round2([...invoiceSales.values()].reduce((s, v) => s + v, 0));
 
-    return { period: { from: query.dateFrom, to: query.dateTo }, rows, total, totalReturned, totalNet: round2(total - totalReturned), totalSales };
+    const totalReturnedSales = round2([...returnBase.values()].reduce((s, v) => s + v, 0));
+
+    return {
+      period: { from: query.dateFrom, to: query.dateTo },
+      rows,
+      total,
+      totalReturned,
+      totalNet: round2(total - totalReturned),
+      totalSales,
+      totalReturnedSales,
+      totalNetSales: round2(totalSales - totalReturnedSales),
+    };
   }
 
   /** Commission rows of sales returns POSTED in the period, within the branch scope. */
@@ -396,7 +434,7 @@ export class EmployeeCommissionReportService {
       .addSelect('rc.salesInvoiceId', 'invoiceId')
       .addSelect('si.invoiceNumber', 'invoiceNumber')
       .addSelect('cu.name', 'customerName')
-      .addSelect('SUM(rc.returnedBase)', 'returnedBase')
+      .addSelect('MAX(rc.returnedBase)', 'returnedBase')
       .addSelect('SUM(rc.amount)', 'amount')
       .andWhere('rc.employeeId = :eid', { eid: employeeId })
       .groupBy('sr.id')
@@ -425,6 +463,8 @@ export class EmployeeCommissionReportService {
       returnedCommission,
       returnsCount: returns.length,
       netCommission: round2(gross.totalCommission - returnedCommission),
+      returnedSales: round2(returns.reduce((s, r) => s + r.returnedBase, 0)),
+      netSales: round2(gross.totalSales - returns.reduce((s, r) => s + r.returnedBase, 0)),
       draftInvoices: new Set(drafts.map((d) => d.invoiceId)).size,
       draftCommission: round2(drafts.reduce((s, d) => s + d.amount, 0)),
     };
