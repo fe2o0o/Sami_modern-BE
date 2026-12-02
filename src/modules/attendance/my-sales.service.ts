@@ -140,7 +140,15 @@ export class MySalesService {
     const { dateFrom, dateTo } = this.range(from, to);
     const r = await this.commissions.generate({ dateFrom, dateTo } as never, scope);
     const rows = r.rows
-      .map((x) => ({ employeeId: x.employeeId, employeeName: x.employeeName, invoicesCount: x.invoicesCount, totalSales: round2(x.totalSales) }))
+      .map((x) => ({
+        employeeId: x.employeeId,
+        employeeName: x.employeeName,
+        invoicesCount: x.invoicesCount,
+        totalSales: round2(x.totalSales),
+        // Returns posted in the period (by return date) — same rule as the ERP report.
+        returns: round2(x.returnedSales),
+        netSales: round2(x.netSales),
+      }))
       .sort((a, b) => b.totalSales - a.totalSales);
     const totalSales = round2(rows.reduce((s, x) => s + x.totalSales, 0));
     return {
@@ -150,6 +158,9 @@ export class MySalesService {
         // An invoice shared by two employees counts for both (same rule as the ERP report).
         invoicesCount: rows.reduce((s, x) => s + x.invoicesCount, 0),
         totalSales,
+        // Each return counted once even when the invoice is shared.
+        returns: r.totalReturnedSales,
+        netSales: round2(totalSales - r.totalReturnedSales),
       },
       rows: rows.map((x) => ({ ...x, sharePct: totalSales > 0 ? round2((x.totalSales / totalSales) * 100) : 0 })),
     };
