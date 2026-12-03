@@ -138,6 +138,12 @@ export class SalesReturnService {
         returnedQuantity: round3(returnedQty),
         remainingQuantity: remaining,
         unitPrice: it.unitPrice,
+        // What the customer actually paid on this line (after discount, + VAT): a
+        // return prorates these by qty ÷ invoiced qty — the screen estimates the same way.
+        lineQuantity: it.quantity,
+        lineNetBeforeTax: it.netBeforeTax,
+        lineVatAmount: it.vatAmount,
+        netUnitPrice: it.quantity ? Math.round((it.netBeforeTax / it.quantity) * 100) / 100 : it.unitPrice,
         blockedReason,
         ...(it.lineType === SalesLineType.MANUFACTURING
           ? {
