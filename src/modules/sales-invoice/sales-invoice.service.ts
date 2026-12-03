@@ -53,7 +53,9 @@ export interface SalesInvoiceListItem {
   customerId: string;
   customerName: string | null;
   warehouseId: string | null;
-  warehouseName: string | null;
+  warehouseName: string | null;
+  branchId: string | null;
+  branchName: string | null;
   taxableAmount: number;
   vatAmount: number;
   totalAmount: number;
@@ -281,6 +283,10 @@ export class SalesInvoiceService {
       this.warehouseRepository,
       items.map((i) => i.warehouseId).filter((v): v is string => !!v),
     );
+    const branchName = await this.nameMap(
+      this.branchRepository,
+      items.map((i) => i.branchId).filter((v): v is string => !!v),
+    );
     // Sales employees per invoice (commission lines), in line order.
     const reps = new Map<string, string[]>();
     if (items.length) {
@@ -307,6 +313,8 @@ export class SalesInvoiceService {
       customerName: (i.isQuickSale ? i.walkInCustomerName : null) ?? customerName.get(i.customerId) ?? null,
       warehouseId: i.warehouseId,
       warehouseName: i.warehouseId ? warehouseName.get(i.warehouseId) ?? null : null,
+      branchId: i.branchId ?? null,
+      branchName: i.branchId ? branchName.get(i.branchId) ?? null : null,
       taxableAmount: i.taxableAmount,
       vatAmount: i.vatAmount,
       totalAmount: i.totalAmount,

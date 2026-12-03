@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, In, ObjectLiteral, SelectQueryBuilder } from 'typeorm';
 import { BranchScope, applyBranchScope } from '../../common/utils/branch-scope.util';
+import { Branch } from '../branch/entities/branch.entity';
 import { SalesInvoice } from '../sales-invoice/entities/sales-invoice.entity';
 import { SalesInvoiceItem } from '../sales-invoice/entities/sales-invoice-item.entity';
 import { SalesReturn } from '../sales-return/entities/sales-return.entity';
@@ -97,6 +98,8 @@ export interface ProductIncomeRow {
   cogs: number | null;
   grossProfit: number | null;
   grossMargin: number | null;
+  /** Branches the product's sales / returns came from in the period (filters applied). */
+  branches: string[];
   rank: number;
 }
 
@@ -161,6 +164,8 @@ export class ProductIncomeReportService {
     const page = Math.max(1, q.page || 1);
     const perPage = Math.max(1, q.perPage || 20);
     const items = sorted.slice((page - 1) * perPage, page * perPage);
+    const branchesBy = await this.branchesOf(range, q, scope, items.map((r) => r.productId));
+    for (const r of items) r.branches = branchesBy.get(r.productId) ?? [];
 
     const withCost = rows.filter((r) => r.cogsAvailable && r.netRevenue > 0);
     const top = {
@@ -275,6 +280,46 @@ export class ProductIncomeReportService {
       .groupBy('ii.productId')
       .getRawMany<{ productId: string; qty: string; gross: string }>();
     return raw.map((r) => ({ productId: r.productId, qty: r3(n(r.qty)), gross: r2(n(r.gross)) }));
+  }
+
+  /** Branch names per product (sales + returns in the period, same filters) — for the page's rows. */
+  private async branchesOf(range: Range, q: ProductIncomeQueryDto, scope: BranchScope, productIds: string[]): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    if (!productIds.length) return out;
+    const sales = await this.salesBase(range, q, scope)
+      .innerJoin(Branch, 'b', 'b.id = si.branchId')
+      .andWhere('ii.productId IN (:...bpids)', { bpids: productIds })
+      .select('ii.productId', 'productId')
+      .addSelect('b.name', 'name')
+      .groupBy('ii.productId')
+      .addGroupBy('b.name')
+      .getRawMany<{ productId: string; name: string }>();
+    const retQb = this.dataSource
+      .createQueryBuilder()
+      .from(SalesReturnItem, 'ri')
+      .innerJoin(SalesReturn, 'sr', 'sr.id = ri.salesReturnId AND sr.deletedAt IS NULL')
+      .innerJoin(Branch, 'b', 'b.id = sr.branchId')
+      .where('sr.status = :st', { st: POSTED })
+      .andWhere('sr.returnDate BETWEEN :from AND :to', range)
+      .andWhere('ri.deletedAt IS NULL')
+      .andWhere('ri.productId IN (:...bpids)', { bpids: productIds });
+    applyBranchScope(retQb, 'sr.branchId', scope);
+    if (q.branchId) retQb.andWhere('sr.branchId = :branchId', { branchId: q.branchId });
+    if (q.customerId) retQb.andWhere('sr.customerId = :customerId', { customerId: q.customerId });
+    if (q.warehouseId) retQb.andWhere('COALESCE(ri.warehouseId, sr.warehouseId) = :warehouseId', { warehouseId: q.warehouseId });
+    const returns = await retQb
+      .select('ri.productId', 'productId')
+      .addSelect('b.name', 'name')
+      .groupBy('ri.productId')
+      .addGroupBy('b.name')
+      .getRawMany<{ productId: string; name: string }>();
+    for (const r of [...sales, ...returns]) {
+      const list = out.get(r.productId) ?? [];
+      if (r.name && !list.includes(r.name)) list.push(r.name);
+      out.set(r.productId, list);
+    }
+    for (const list of out.values()) list.sort((a, b) => a.localeCompare(b, 'ar'));
+    return out;
   }
 
   /** Distinct posted invoices in range — an invoice with several products counts once. */
@@ -498,6 +543,7 @@ export class ProductIncomeReportService {
           delivered: k ? { quantity: k.qty, cost: k.cogs } : null,
           trackInventory: !!p?.trackInventory,
         }),
+        branches: [],
         rank: 0,
       };
     });
