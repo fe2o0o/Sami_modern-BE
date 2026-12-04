@@ -21,6 +21,7 @@ import { QuickSaleService } from './quick-sale.service';
 import { SalesInvoiceQueryDto } from './dto/sales-invoice-query.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { SalesNotifications } from '../notification/producers/sales.notifications';
+import { ManufacturingNotifications } from '../notification/producers/manufacturing.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -33,6 +34,7 @@ export class SalesInvoiceController {
     private readonly service: SalesInvoiceService,
     private readonly posting: SalesInvoicePostingService,
     private readonly notify: SalesNotifications,
+    private readonly mfgNotify: ManufacturingNotifications,
     private readonly quick: QuickSaleService,
   ) {}
 
@@ -169,7 +171,11 @@ export class SalesInvoiceController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.post(id, actorId, branchScope).then((r) => (this.notify.salesInvoicePosted(id, actorId), r));
+    return this.posting.post(id, actorId, branchScope).then((r) => {
+      this.notify.salesInvoicePosted(id, actorId);
+      this.mfgNotify.createdFromInvoice(id, { userId: actorId });
+      return r;
+    });
   }
 
   @Get(':id/reversal-impact')

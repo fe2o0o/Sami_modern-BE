@@ -49,6 +49,18 @@ export enum NotificationType {
   PURCHASE_RETURN_POSTED = 'purchase_return.posted',
   PURCHASE_RETURN_REVERSED = 'purchase_return.reversed',
 
+  // ── Manufacturing ──
+  MANUFACTURING_ORDER_CREATED = 'manufacturing_order.created',
+  MANUFACTURING_ORDER_STARTED = 'manufacturing_order.started',
+  MANUFACTURING_ORDER_PRODUCED = 'manufacturing_order.produced',
+  MANUFACTURING_ORDER_PRODUCTION_REVERSED = 'manufacturing_order.production_reversed',
+  MANUFACTURING_ORDER_CANCELLED = 'manufacturing_order.cancelled',
+  MANUFACTURING_STAGE_STARTED = 'manufacturing_stage.started',
+  MANUFACTURING_STAGE_COMPLETED = 'manufacturing_stage.completed',
+  MANUFACTURING_STAGE_UNDONE = 'manufacturing_stage.undone',
+  MANUFACTURING_STAGES_DONE = 'manufacturing_stage.all_done',
+  MANUFACTURING_WAGE_RECORDED = 'manufacturing_wage.recorded',
+
   // ── Inventory ──
   STOCK_TRANSFER_POSTED = 'stock_transfer.posted',
   STOCK_TRANSFER_REVERSED = 'stock_transfer.reversed',

@@ -22,6 +22,7 @@ import { ProduceManufacturingOrderDto, ReverseProductionDto } from './dto/produc
 import { ManufacturingOrderQueryDto } from './dto/manufacturing-order-query.dto';
 import { ManufacturingOrderStatus } from './enums/manufacturing.enum';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { ManufacturingNotifications } from '../notification/producers/manufacturing.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -33,6 +34,7 @@ export class ManufacturingController {
   constructor(
     private readonly service: ManufacturingService,
     private readonly production: ManufacturingProductionService,
+    private readonly notify: ManufacturingNotifications,
   ) {}
 
   @Get()
@@ -72,7 +74,7 @@ export class ManufacturingController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.create(dto, actorId, branchScope);
+    return this.service.create(dto, actorId, branchScope).then((r) => (this.notify.created(r.id, { userId: actorId }), r));
   }
 
   @Put(':id')
@@ -99,8 +101,14 @@ export class ManufacturingController {
     @BranchScope() branchScope: string[] | null,
   ) {
     // Starting books the fee to the supplier; cancelling reverses it — both post.
-    if (dto.status === ManufacturingOrderStatus.IN_PROGRESS) return this.production.start(id, actorId, branchScope);
-    if (dto.status === ManufacturingOrderStatus.CANCELLED) return this.production.cancel(id, actorId, branchScope, dto.materialWarehouseId ?? null);
+    if (dto.status === ManufacturingOrderStatus.IN_PROGRESS) {
+      return this.production.start(id, actorId, branchScope).then((r) => (this.notify.started(id, { userId: actorId }), r));
+    }
+    if (dto.status === ManufacturingOrderStatus.CANCELLED) {
+      return this.production
+        .cancel(id, actorId, branchScope, dto.materialWarehouseId ?? null)
+        .then((r) => (this.notify.cancelled(id, { userId: actorId }), r));
+    }
     return this.service.setStatus(id, dto.status, actorId);
   }
 
@@ -114,7 +122,7 @@ export class ManufacturingController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.production.produce(id, dto, actorId, branchScope);
+    return this.production.produce(id, dto, actorId, branchScope).then((r) => (this.notify.produced(id, { userId: actorId }), r));
   }
 
   @Post(':id/reverse-production')
@@ -127,7 +135,9 @@ export class ManufacturingController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.production.reverseProduction(id, dto, actorId, branchScope);
+    return this.production
+      .reverseProduction(id, dto, actorId, branchScope)
+      .then((r) => (this.notify.productionReversed(id, dto.reason, { userId: actorId }), r));
   }
 
   @Delete(':id')

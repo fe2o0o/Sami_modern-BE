@@ -47,6 +47,7 @@ export const NOTIFICATION_MODULES: NotificationModuleDef[] = [
   { module: 'sales', labelAr: 'المبيعات', icon: 'fi fi-rr-shopping-bag' },
   { module: 'purchases', labelAr: 'المشتريات', icon: 'fi fi-rr-shopping-cart' },
   { module: 'inventory', labelAr: 'المخزون', icon: 'fi fi-rr-boxes' },
+  { module: 'manufacturing', labelAr: 'التصنيع', icon: 'fi fi-rr-tools' },
 ];
 
 export const NOTIFICATION_GROUPS: NotificationGroupDef[] = [
@@ -62,6 +63,9 @@ export const NOTIFICATION_GROUPS: NotificationGroupDef[] = [
   { group: 'stock_transfer', module: 'inventory', labelAr: 'التحويلات بين المخازن' },
   { group: 'inventory_adjustment', module: 'inventory', labelAr: 'تسويات المخزون' },
   { group: 'stock_level', module: 'inventory', labelAr: 'مستوى المخزون' },
+  { group: 'manufacturing_order', module: 'manufacturing', labelAr: 'أوامر التصنيع' },
+  { group: 'manufacturing_stage', module: 'manufacturing', labelAr: 'مراحل التصنيع' },
+  { group: 'manufacturing_wage', module: 'manufacturing', labelAr: 'أجور العمال' },
 ];
 
 const STAFF_ON = { enabled: true, notifyPermissionHolders: true, notifyEmployee: false, branchScoped: true };
@@ -210,6 +214,29 @@ export const NOTIFICATION_CATALOG: NotificationEventDef[] = [
   staffEvent(NotificationType.STOCK_TRANSFER_REVERSED, 'stock_transfer', 'عكس تحويل مخزني', 'عند عكس تحويل مرحّل، مع السبب', ['stock_transfers.reverse']),
   staffEvent(NotificationType.INVENTORY_ADJUSTMENT_POSTED, 'inventory_adjustment', 'تسوية مخزون مرحّلة', 'عند ترحيل تسوية (زيادة أو عجز) — الأصناف والقيمة', ['inventory_adjustments.post']),
   staffEvent(NotificationType.INVENTORY_ADJUSTMENT_REVERSED, 'inventory_adjustment', 'عكس تسوية مخزون', 'عند عكس تسوية مرحّلة، مع السبب', ['inventory_adjustments.reverse']),
+
+  // ── manufacturing orders ──
+  staffEvent(NotificationType.MANUFACTURING_ORDER_CREATED, 'manufacturing_order', 'أمر تصنيع جديد', 'عند إنشاء أمر تصنيع — يدوياً أو تلقائياً من فاتورة بيع لصنف تصنيع', ['manufacturing.view']),
+  staffEvent(NotificationType.MANUFACTURING_ORDER_STARTED, 'manufacturing_order', 'بدء تنفيذ أمر تصنيع', 'عند بدء التنفيذ (من النظام أو من «بوابة الموظف»)', ['manufacturing.view']),
+  staffEvent(NotificationType.MANUFACTURING_ORDER_PRODUCED, 'manufacturing_order', 'أمر تصنيع جاهز', 'عند إنتاج الأمر ودخوله المخزن — جاهز للتسليم للعميل', ['manufacturing.view', 'sales_deliveries.post']),
+  staffEvent(NotificationType.MANUFACTURING_ORDER_PRODUCTION_REVERSED, 'manufacturing_order', 'عكس إنتاج', 'عند عكس إنتاج أمر تصنيع، مع السبب', ['manufacturing.reverse']),
+  staffEvent(NotificationType.MANUFACTURING_ORDER_CANCELLED, 'manufacturing_order', 'إلغاء أمر تصنيع', 'عند إلغاء أمر تصنيع', ['manufacturing.view']),
+  // ── stages ──
+  staffEvent(NotificationType.MANUFACTURING_STAGE_STARTED, 'manufacturing_stage', 'بدء مرحلة', 'عند بدء مرحلة من مراحل التصنيع', ['production_progress.manage'], ADMIN_ONLY_OFF),
+  staffEvent(NotificationType.MANUFACTURING_STAGE_COMPLETED, 'manufacturing_stage', 'اكتمال مرحلة', 'عند إنهاء مرحلة — مع عدد المراحل المكتملة', ['production_progress.manage']),
+  staffEvent(NotificationType.MANUFACTURING_STAGE_UNDONE, 'manufacturing_stage', 'تراجع عن مرحلة', 'عند التراجع عن مرحلة (إعادة فتحها)', ['production_progress.manage']),
+  staffEvent(NotificationType.MANUFACTURING_STAGES_DONE, 'manufacturing_stage', 'اكتمال كل المراحل', 'عند إنهاء آخر مرحلة — الأمر جاهز للإنتاج والترحيل للمخزن', ['manufacturing.view']),
+  // ── workers (employee portal) ──
+  {
+    type: NotificationType.MANUFACTURING_WAGE_RECORDED,
+    group: 'manufacturing_wage',
+    labelAr: 'تسجيل أجر عامل',
+    descriptionAr: 'يُبلَّغ العامل في «بوابة الموظف» بالأجر المسجّل له عند إنهاء مرحلة',
+    permissions: [],
+    employeeAudience: true,
+    staffAudience: false,
+    defaults: { enabled: false, notifyPermissionHolders: false, notifyEmployee: true, branchScoped: true },
+  },
 
   // ── stock level ──
   staffEvent(NotificationType.STOCK_REORDER, 'stock_level', 'وصول منتج لحد إعادة الطلب', 'بعد بيع أو تسليم أو مرتجع مشتريات أو تحويل أو تسوية يجعل رصيد المنتج في المخزن عند حد إعادة الطلب أو أقل (مرة يومياً لكل منتج ومخزن)', ['stock.view']),

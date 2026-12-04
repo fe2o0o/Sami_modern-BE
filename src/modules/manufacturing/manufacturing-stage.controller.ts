@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ManufacturingStageService } from './manufacturing-stage.service';
 import { CreateManufacturingStageDto, StageProgressDto, UpdateManufacturingStageDto } from './dto/manufacturing-stage.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { ManufacturingNotifications } from '../notification/producers/manufacturing.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -15,7 +16,10 @@ import { RequirePermissions } from '../permissions/decorators/require-permission
 @ApiBearerAuth('access-token')
 @Controller('manufacturing')
 export class ManufacturingStageController {
-  constructor(private readonly service: ManufacturingStageService) {}
+  constructor(
+    private readonly service: ManufacturingStageService,
+    private readonly notify: ManufacturingNotifications,
+  ) {}
 
   // ── master list ──
   @Get('stages')
@@ -61,7 +65,9 @@ export class ManufacturingStageController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.start(orderId, stageId, dto.notes, actorId, branchScope);
+    return this.service
+      .start(orderId, stageId, dto.notes, actorId, branchScope)
+      .then((r) => (this.notify.stageMoved(orderId, stageId, 'start', { userId: actorId }), r));
   }
 
   @Post('orders/:orderId/stages/:stageId/complete')
@@ -75,7 +81,9 @@ export class ManufacturingStageController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.complete(orderId, stageId, dto.notes, actorId, branchScope, { employeeId: dto.employeeId, unitWage: dto.unitWage, workers: dto.workers });
+    return this.service
+      .complete(orderId, stageId, dto.notes, actorId, branchScope, { employeeId: dto.employeeId, unitWage: dto.unitWage, workers: dto.workers })
+      .then((r) => (this.notify.stageMoved(orderId, stageId, 'complete', { userId: actorId }), r));
   }
 
   @Post('orders/:orderId/stages/:stageId/undo')
@@ -89,6 +97,8 @@ export class ManufacturingStageController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.undo(orderId, stageId, dto.notes, actorId, branchScope);
+    return this.service
+      .undo(orderId, stageId, dto.notes, actorId, branchScope)
+      .then((r) => (this.notify.stageMoved(orderId, stageId, 'undo', { userId: actorId }), r));
   }
 }

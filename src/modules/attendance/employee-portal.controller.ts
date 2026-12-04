@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { ManufacturingNotifications } from '../notification/producers/manufacturing.notifications';
 import { Employee } from '../employee/entities/employee.entity';
 import { CurrentEmployee, EmployeeAppGuard, RequireAppFeature } from './employee-app.guard';
 import { AttendanceCalcService } from './attendance-calc.service';
@@ -39,6 +40,7 @@ export class EmployeePortalController {
     private readonly dataSource: DataSource,
     private readonly productionPortal: ProductionPortalService,
     private readonly notifications: NotificationService,
+    private readonly mfgNotify: ManufacturingNotifications,
   ) {}
 
   // ── «الإشعارات» — the signed-in employee's own inbox only (rows filtered by employee id) ──
@@ -105,7 +107,7 @@ export class EmployeePortalController {
   @RequireAppFeature(AppFeature.PRODUCTION)
   @ResponseMessage('تم بدء تنفيذ الأمر')
   productionStart(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string) {
-    return this.productionPortal.startOrder(e, id);
+    return this.productionPortal.startOrder(e, id).then((r) => (this.mfgNotify.started(id, { userId: e.userId, label: e.name }), r));
   }
 
   @Post('production/orders/:id/stages/:stageId/:action')
@@ -119,7 +121,9 @@ export class EmployeePortalController {
     @Body() dto: ProductionStageMoveDto,
   ) {
     if (action !== 'start' && action !== 'complete' && action !== 'undo') throw new NotFoundException();
-    return this.productionPortal.move(e, id, stageId, action, dto);
+    return this.productionPortal
+      .move(e, id, stageId, action, dto)
+      .then((r) => (this.mfgNotify.stageMoved(id, stageId, action, { userId: e.userId, label: e.name }), r));
   }
 
   @Get('home')

@@ -21,6 +21,7 @@ import { ReverseSalesDeliveryDto } from './dto/reverse-sales-delivery.dto';
 import { CancelLineDto, ConfirmLineDto, ReverseLineDto } from './dto/confirm-line.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { SalesNotifications } from '../notification/producers/sales.notifications';
+import { ManufacturingNotifications } from '../notification/producers/manufacturing.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -38,6 +39,7 @@ export class SalesDeliveryController {
     private readonly service: SalesDeliveryService,
     private readonly posting: SalesDeliveryPostingService,
     private readonly notify: SalesNotifications,
+    private readonly mfgNotify: ManufacturingNotifications,
   ) {}
 
   @Get('deliverable/:invoiceId')
@@ -166,7 +168,9 @@ export class SalesDeliveryController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.recreateManufacturingOrder(id, itemId, actorId, branchScope);
+    return this.posting
+      .recreateManufacturingOrder(id, itemId, actorId, branchScope)
+      .then((r) => (this.mfgNotify.createdFromDeliveryItem(itemId, { userId: actorId }), r));
   }
 
   @Post(':id/items/:itemId/reverse')

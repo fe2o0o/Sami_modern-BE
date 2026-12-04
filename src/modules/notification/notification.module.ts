@@ -9,6 +9,7 @@ import { NotificationRuleController } from './notification-rule.controller';
 import { HrNotifications } from './producers/hr.notifications';
 import { SalesNotifications } from './producers/sales.notifications';
 import { InventoryNotifications } from './producers/inventory.notifications';
+import { ManufacturingNotifications } from './producers/manufacturing.notifications';
 import { NotificationLogService } from './notification-log.service';
 import { NotificationLogController } from './notification-log.controller';
 
@@ -20,7 +21,7 @@ import { NotificationLogController } from './notification-log.controller';
 @Module({
   imports: [TypeOrmModule.forFeature([Notification, NotificationRule])],
   controllers: [NotificationController, NotificationRuleController, NotificationLogController],
-  providers: [NotificationService, NotificationRuleService, HrNotifications, SalesNotifications, InventoryNotifications, NotificationLogService],
-  exports: [NotificationService, NotificationRuleService, HrNotifications, SalesNotifications, InventoryNotifications],
+  providers: [NotificationService, NotificationRuleService, HrNotifications, SalesNotifications, InventoryNotifications, ManufacturingNotifications, NotificationLogService],
+  exports: [NotificationService, NotificationRuleService, HrNotifications, SalesNotifications, InventoryNotifications, ManufacturingNotifications],
 })
 export class NotificationModule {}
