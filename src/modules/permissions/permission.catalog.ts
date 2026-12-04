@@ -144,6 +144,7 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
       { module: 'users', labelAr: 'المستخدمون', actions: CRUD },
       { module: 'roles', labelAr: 'الأدوار والصلاحيات', actions: CRUD },
       { module: 'notification_settings', labelAr: 'إعدادات الإشعارات', actions: [A.VIEW, A.EDIT] },
+      { module: 'notification_log', labelAr: 'سجل الإشعارات', actions: [A.VIEW] },
       // Data-scope override: holders see data across ALL branches instead of
       // being restricted to their own branch. ADMIN bypasses this implicitly.
       { module: 'all_branches', labelAr: 'الوصول لبيانات كل الفروع', actions: [A.VIEW] },

@@ -6,7 +6,7 @@ import {
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, FindOptionsWhere, IsNull, LessThan, Not, Repository } from 'typeorm';
+import { DataSource, FindOptionsWhere, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { paginate } from '../../common/utils/pagination.util';
 import {
   ALL_BRANCHES_PERMISSION,
@@ -263,6 +263,40 @@ export class NotificationService
       take: q.perPage,
     });
     return paginate(items, total, q.page, q.perPage);
+  }
+
+  /**
+   * Live updates for the bell / toast / desktop alert: the unread count plus the
+   * unread notifications created after `after` (the cursor from the previous
+   * call). The first call (no cursor) returns no items — only a cursor — so old
+   * notifications never pop up again. Clients de-duplicate by id.
+   */
+  async poll(owner: NotificationOwner, after?: string | null) {
+    this.assertOwner(owner);
+    const count = await this.repo.count({ where: this.own(owner, { readAt: IsNull() }) });
+    // The cursor is the DB's own microsecond timestamp (no JS Date round-trip,
+    // which would cut it to milliseconds and return the newest row again).
+    const fmt = "DATE_FORMAT(%s, '%Y-%m-%dT%H:%i:%s.%f')";
+    let since: string | Date | null = null;
+    if (after && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/.test(after)) since = after;
+    else if (after && !Number.isNaN(new Date(after).getTime())) since = new Date(after); // older clients
+    if (!since) {
+      const [{ now }] = (await this.dataSource.query(`SELECT ${fmt.replace('%s', 'CURRENT_TIMESTAMP(6)')} AS now`)) as { now: string }[];
+      return { count, items: [] as Notification[], cursor: now };
+    }
+    const items = await this.repo.find({
+      where: this.own(owner, { readAt: IsNull(), createdAt: MoreThan(since as Date) }),
+      order: { createdAt: 'ASC' },
+      take: 20,
+    });
+    if (!items.length) {
+      return { count, items, cursor: typeof since === 'string' ? since : after! };
+    }
+    const [{ last }] = (await this.dataSource.query(
+      `SELECT ${fmt.replace('%s', 'MAX(created_at)')} AS last FROM notifications WHERE id IN (${items.map(() => '?').join(',')})`,
+      items.map((n) => n.id),
+    )) as { last: string }[];
+    return { count, items, cursor: last };
   }
 
   async unreadCount(owner: NotificationOwner) {

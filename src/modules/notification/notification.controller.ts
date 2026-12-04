@@ -11,6 +11,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { NotificationService } from './notification.service';
 import { NotificationQueryDto } from './dto/notification-query.dto';
+import { NotificationPollDto } from './dto/notification-poll.dto';
 
 /**
  * The signed-in user's own inbox. No permission keys — every authenticated
@@ -29,6 +30,12 @@ export class NotificationController {
     @Query() q: NotificationQueryDto,
   ) {
     return this.service.findMine({ userId }, q);
+  }
+
+  @Get('poll')
+  @ApiOperation({ summary: 'الإشعارات الجديدة منذ آخر استعلام + عدد غير المقروء' })
+  poll(@CurrentUser('userId') userId: string, @Query() q: NotificationPollDto) {
+    return this.service.poll({ userId }, q.after);
   }
 
   @Get('unread-count')

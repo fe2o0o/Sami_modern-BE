@@ -18,6 +18,7 @@ import { AppFeature, HrRequestStatus, LeaveRequestStatus, RequestSource, appFeat
 import { cairoToday } from './attendance-time.util';
 import { NotificationService } from '../notification/notification.service';
 import { NotificationQueryDto } from '../notification/dto/notification-query.dto';
+import { NotificationPollDto } from '../notification/dto/notification-poll.dto';
 import { AppListQueryDto, MySalesQueryDto, HrRequestBodyDto, LeavePreviewQueryDto, LeaveRequestBodyDto, ProductionListQueryDto, ProductionStageMoveDto } from './dto/leave.dto';
 
 /** «بوابة الموظف» — home summary, leave, HR requests, product catalog, customer balances. */
@@ -45,6 +46,11 @@ export class EmployeePortalController {
   @ApiOperation({ summary: 'إشعاراتي (بوابة الموظف)' })
   myNotifications(@CurrentEmployee() e: Employee, @Query() q: NotificationQueryDto) {
     return this.notifications.findMine({ employeeId: e.id }, q);
+  }
+
+  @Get('notifications/poll')
+  pollNotifications(@CurrentEmployee() e: Employee, @Query() q: NotificationPollDto) {
+    return this.notifications.poll({ employeeId: e.id }, q.after);
   }
 
   @Get('notifications/unread-count')

@@ -7,6 +7,8 @@ import { NotificationRule } from './entities/notification-rule.entity';
 import { NotificationRuleService } from './notification-rule.service';
 import { NotificationRuleController } from './notification-rule.controller';
 import { HrNotifications } from './producers/hr.notifications';
+import { NotificationLogService } from './notification-log.service';
+import { NotificationLogController } from './notification-log.controller';
 
 /**
  * Global so any feature module can inject NotificationService to emit
@@ -15,8 +17,8 @@ import { HrNotifications } from './producers/hr.notifications';
 @Global()
 @Module({
   imports: [TypeOrmModule.forFeature([Notification, NotificationRule])],
-  controllers: [NotificationController, NotificationRuleController],
-  providers: [NotificationService, NotificationRuleService, HrNotifications],
+  controllers: [NotificationController, NotificationRuleController, NotificationLogController],
+  providers: [NotificationService, NotificationRuleService, HrNotifications, NotificationLogService],
   exports: [NotificationService, NotificationRuleService, HrNotifications],
 })
 export class NotificationModule {}
