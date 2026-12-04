@@ -20,6 +20,7 @@ import { SalesDeliveryQueryDto } from './dto/sales-delivery-query.dto';
 import { ReverseSalesDeliveryDto } from './dto/reverse-sales-delivery.dto';
 import { CancelLineDto, ConfirmLineDto, ReverseLineDto } from './dto/confirm-line.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { SalesNotifications } from '../notification/producers/sales.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -36,6 +37,7 @@ export class SalesDeliveryController {
   constructor(
     private readonly service: SalesDeliveryService,
     private readonly posting: SalesDeliveryPostingService,
+    private readonly notify: SalesNotifications,
   ) {}
 
   @Get('deliverable/:invoiceId')
@@ -103,20 +105,23 @@ export class SalesDeliveryController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.post(id, actorId, branchScope);
+    return this.posting.post(id, actorId, branchScope).then((r) => (this.notify.deliveryConfirmed(id, null, actorId), r));
   }
 
   @Patch(':id/expected-date')
   @RequirePermissions('sales_deliveries.edit')
   @ResponseMessage('تم تحديث تاريخ التسليم المتوقّع')
   @ApiOperation({ summary: 'تحديد تاريخ التسليم المتوقّع للإذن' })
-  setExpectedDate(
+  async setExpectedDate(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ExpectedDateDto,
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.setExpectedDate(id, dto.expectedDeliveryDate, actorId, branchScope);
+    const before = await this.notify.deliveryExpectedDate(id);
+    const r = await this.service.setExpectedDate(id, dto.expectedDeliveryDate, actorId, branchScope);
+    this.notify.deliveryDateChanged(id, before, actorId);
+    return r;
   }
 
   @Post(':id/items/:itemId/confirm')
@@ -130,7 +135,9 @@ export class SalesDeliveryController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.confirmLine(id, itemId, dto.quantity, dto.actualDeliveryDate, actorId, branchScope, dto.fromWarehouseId);
+    return this.posting
+      .confirmLine(id, itemId, dto.quantity, dto.actualDeliveryDate, actorId, branchScope, dto.fromWarehouseId)
+      .then((r) => (this.notify.deliveryConfirmed(id, itemId, actorId, dto.fromWarehouseId), r));
   }
 
   @Post(':id/items/:itemId/cancel')
@@ -144,7 +151,9 @@ export class SalesDeliveryController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.cancelLine(id, itemId, { returnDate: dto.returnDate, reason: dto.reason ?? null }, actorId, branchScope);
+    return this.posting
+      .cancelLine(id, itemId, { returnDate: dto.returnDate, reason: dto.reason ?? null }, actorId, branchScope)
+      .then((r) => (this.notify.deliveryLineCancelled(id, itemId, dto.reason, actorId), r));
   }
 
   @Post(':id/items/:itemId/manufacturing-order')
@@ -171,7 +180,7 @@ export class SalesDeliveryController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.reverseLine(id, itemId, dto.reversalDate, actorId, branchScope);
+    return this.posting.reverseLine(id, itemId, dto.reversalDate, actorId, branchScope).then((r) => (this.notify.deliveryReversed(id, itemId, actorId), r));
   }
 
   @Post(':id/reverse')
@@ -184,6 +193,6 @@ export class SalesDeliveryController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.reverse(id, dto, actorId, branchScope);
+    return this.posting.reverse(id, dto, actorId, branchScope).then((r) => (this.notify.deliveryReversed(id, null, actorId), r));
   }
 }

@@ -29,4 +29,27 @@ export enum NotificationType {
   HR_REQUEST_CREATED = 'hr_request.created',
   HR_REQUEST_WITHDRAWN = 'hr_request.withdrawn',
   HR_REQUEST_UPDATED = 'hr_request.updated',
+
+  // ── Sales ──
+  SALES_INVOICE_POSTED = 'sales_invoice.posted',
+  SALES_INVOICE_REVERSED = 'sales_invoice.reversed',
+  QUICK_SALE_POSTED = 'quick_sale.posted',
+  CUSTOMER_CREDIT_LIMIT = 'customer.credit_limit',
+  SALES_DELIVERY_CONFIRMED = 'sales_delivery.confirmed',
+  SALES_DELIVERY_CANCELLED = 'sales_delivery.cancelled',
+  SALES_DELIVERY_REVERSED = 'sales_delivery.reversed',
+  SALES_DELIVERY_DATE_CHANGED = 'sales_delivery.date_changed',
+  SALES_RETURN_POSTED = 'sales_return.posted',
+  SALES_RETURN_REVERSED = 'sales_return.reversed',
+  SALES_COMMISSION_EARNED = 'sales_commission.earned',
+
+  // ── Purchases ──
+  PURCHASE_INVOICE_POSTED = 'purchase_invoice.posted',
+  PURCHASE_INVOICE_REVERSED = 'purchase_invoice.reversed',
+  PURCHASE_RETURN_POSTED = 'purchase_return.posted',
+  PURCHASE_RETURN_REVERSED = 'purchase_return.reversed',
+
+  // ── Inventory ──
+  STOCK_REORDER = 'stock.reorder',
+  STOCK_OUT = 'stock.out',
 }

@@ -41,7 +41,7 @@ const PERMISSION_LABELS = new Map<string, { moduleLabelAr: string; actionLabelAr
  */
 @Injectable()
 export class NotificationRuleService {
-  private cache: { at: number; rows: Map<string, NotificationRule> } | null = null;
+  private cache: { at: number; rows: Map<string, NotificationRule>; roleIdByCode: Map<string, string> } | null = null;
 
   constructor(
     @InjectRepository(NotificationRule)
@@ -50,15 +50,43 @@ export class NotificationRuleService {
   ) {}
 
   private async rows(): Promise<Map<string, NotificationRule>> {
-    if (this.cache && Date.now() - this.cache.at < CACHE_MS) return this.cache.rows;
-    const rows = new Map((await this.repo.find()).map((r) => [r.type, r]));
-    this.cache = { at: Date.now(), rows };
-    return rows;
+    return (await this.load()).rows;
+  }
+
+  private async load() {
+    if (this.cache && Date.now() - this.cache.at < CACHE_MS) return this.cache;
+    const [rules, roles] = await Promise.all([
+      this.repo.find(),
+      this.dataSource.query('SELECT id, code FROM roles WHERE deleted_at IS NULL') as Promise<{ id: string; code: string }[]>,
+    ]);
+    this.cache = {
+      at: Date.now(),
+      rows: new Map(rules.map((r) => [r.type, r])),
+      roleIdByCode: new Map(roles.map((r) => [r.code, r.id])),
+    };
+    return this.cache;
+  }
+
+  /** The catalog's default roles (by code) → role ids, e.g. the admin role. */
+  private defaultRoleIds(def: NotificationEventDef | undefined): string[] {
+    const map = this.cache?.roleIdByCode;
+    return (def?.defaults.roleCodes ?? []).map((c) => map?.get(c)).filter((id): id is string => !!id);
   }
 
   private toEffective(def: NotificationEventDef | undefined, row: NotificationRule | undefined): EffectiveRule {
     const d = def?.defaults ?? { enabled: true, notifyPermissionHolders: true, notifyEmployee: false, branchScoped: true };
-    if (!row) return { ...d, roleIds: [], userIds: [], customized: false, updatedAt: null };
+    if (!row) {
+      return {
+        enabled: d.enabled,
+        notifyPermissionHolders: d.notifyPermissionHolders,
+        notifyEmployee: d.notifyEmployee,
+        branchScoped: d.branchScoped,
+        roleIds: this.defaultRoleIds(def),
+        userIds: [],
+        customized: false,
+        updatedAt: null,
+      };
+    }
     return {
       enabled: !!row.enabled,
       notifyPermissionHolders: !!row.notifyPermissionHolders,

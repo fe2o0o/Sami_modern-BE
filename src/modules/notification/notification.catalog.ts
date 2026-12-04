@@ -1,4 +1,5 @@
 import { NotificationType } from './notification.enum';
+import { SUPER_ADMIN_ROLE_CODE } from '../permissions/permissions.service';
 
 /**
  * The notification events an administrator can configure («إعدادات الإشعارات»).
@@ -21,6 +22,8 @@ export interface NotificationEventDef {
     notifyPermissionHolders: boolean;
     notifyEmployee: boolean;
     branchScoped: boolean;
+    /** Roles (by code) that receive it out of the box, shown as removable extra roles. */
+    roleCodes?: string[];
   };
 }
 
@@ -41,16 +44,38 @@ export interface NotificationModuleDef {
 /** Top level of «إعدادات الإشعارات» — one tab per ERP module. */
 export const NOTIFICATION_MODULES: NotificationModuleDef[] = [
   { module: 'hr', labelAr: 'الموارد البشرية', icon: 'fi fi-rr-users-alt' },
+  { module: 'sales', labelAr: 'المبيعات', icon: 'fi fi-rr-shopping-bag' },
+  { module: 'purchases', labelAr: 'المشتريات', icon: 'fi fi-rr-shopping-cart' },
+  { module: 'inventory', labelAr: 'المخزون', icon: 'fi fi-rr-boxes' },
 ];
 
 export const NOTIFICATION_GROUPS: NotificationGroupDef[] = [
   { group: 'hr_leave', module: 'hr', labelAr: 'الإجازات' },
   { group: 'hr_permission', module: 'hr', labelAr: 'الأذونات (مأمورية / شخصي)' },
   { group: 'hr_request', module: 'hr', labelAr: 'طلبات الموظفين' },
+  { group: 'sales_invoice', module: 'sales', labelAr: 'فواتير المبيعات' },
+  { group: 'sales_delivery', module: 'sales', labelAr: 'التسليم' },
+  { group: 'sales_return', module: 'sales', labelAr: 'مردودات المبيعات' },
+  { group: 'sales_commission', module: 'sales', labelAr: 'عمولات البائعين' },
+  { group: 'purchase_invoice', module: 'purchases', labelAr: 'فواتير المشتريات' },
+  { group: 'purchase_return', module: 'purchases', labelAr: 'مردودات المشتريات' },
+  { group: 'stock_level', module: 'inventory', labelAr: 'مستوى المخزون' },
 ];
 
 const STAFF_ON = { enabled: true, notifyPermissionHolders: true, notifyEmployee: false, branchScoped: true };
 const EMPLOYEE_ON = { enabled: true, notifyPermissionHolders: false, notifyEmployee: true, branchScoped: true };
+/** Sales / purchases / stock: the admin only, until the administrator widens it. */
+const ADMIN_ONLY = { enabled: true, notifyPermissionHolders: false, notifyEmployee: false, branchScoped: true, roleCodes: [SUPER_ADMIN_ROLE_CODE] };
+const ADMIN_ONLY_OFF = { ...ADMIN_ONLY, enabled: false };
+
+const staffEvent = (
+  type: NotificationType,
+  group: string,
+  labelAr: string,
+  descriptionAr: string,
+  permissions: string[],
+  defaults: NotificationEventDef['defaults'] = ADMIN_ONLY,
+): NotificationEventDef => ({ type, group, labelAr, descriptionAr, permissions, employeeAudience: false, staffAudience: true, defaults });
 
 export const NOTIFICATION_CATALOG: NotificationEventDef[] = [
   // ── leave ──
@@ -146,6 +171,41 @@ export const NOTIFICATION_CATALOG: NotificationEventDef[] = [
     staffAudience: true,
     defaults: EMPLOYEE_ON,
   },
+
+  // ── sales invoices ──
+  staffEvent(NotificationType.SALES_INVOICE_POSTED, 'sales_invoice', 'فاتورة بيع مرحّلة', 'عند ترحيل فاتورة بيع — العميل والقيمة وطريقة الدفع', ['sales_invoices.post']),
+  staffEvent(NotificationType.SALES_INVOICE_REVERSED, 'sales_invoice', 'عكس فاتورة بيع', 'عند عكس فاتورة بيع مرحّلة، مع السبب', ['sales_invoices.reverse']),
+  staffEvent(NotificationType.QUICK_SALE_POSTED, 'sales_invoice', 'بيع سريع', 'عند تسجيل عملية بيع سريع (نقدي من المخزون)', ['sales_invoices.post'], ADMIN_ONLY_OFF),
+  staffEvent(NotificationType.CUSTOMER_CREDIT_LIMIT, 'sales_invoice', 'تجاوز حد الائتمان', 'عندما يتجاوز رصيد العميل حد الائتمان المحدد له بعد فاتورة آجلة', ['sales_invoices.post']),
+  // ── delivery ──
+  staffEvent(NotificationType.SALES_DELIVERY_CONFIRMED, 'sales_delivery', 'تأكيد تسليم', 'عند تسليم بضاعة للعميل (جزئي أو كامل)', ['sales_deliveries.post']),
+  staffEvent(NotificationType.SALES_DELIVERY_CANCELLED, 'sales_delivery', 'إلغاء بند تسليم', 'عند إلغاء بند لم يُسلَّم بعد (يعود من الفاتورة)', ['sales_deliveries.post']),
+  staffEvent(NotificationType.SALES_DELIVERY_REVERSED, 'sales_delivery', 'عكس تسليم', 'عند عكس تسليم بند أو إذن تسليم كامل', ['sales_deliveries.reverse']),
+  staffEvent(NotificationType.SALES_DELIVERY_DATE_CHANGED, 'sales_delivery', 'تغيير موعد التسليم', 'عند تعديل موعد التسليم المتوقع للعميل', ['sales_deliveries.edit']),
+  // ── returns ──
+  staffEvent(NotificationType.SALES_RETURN_POSTED, 'sales_return', 'مرتجع مبيعات مرحّل', 'عند ترحيل مرتجع مبيعات — القيمة المردودة للعميل', ['sales_returns.post']),
+  staffEvent(NotificationType.SALES_RETURN_REVERSED, 'sales_return', 'عكس مرتجع مبيعات', 'عند عكس مرتجع مبيعات مرحّل', ['sales_returns.reverse']),
+  // ── commissions (employee portal) ──
+  {
+    type: NotificationType.SALES_COMMISSION_EARNED,
+    group: 'sales_commission',
+    labelAr: 'عمولة على فاتورة',
+    descriptionAr: 'يُبلَّغ البائع في «بوابة الموظف» عند ترحيل فاتورة له عمولة فيها',
+    permissions: [],
+    employeeAudience: true,
+    staffAudience: false,
+    defaults: { enabled: false, notifyPermissionHolders: false, notifyEmployee: true, branchScoped: true },
+  },
+
+  // ── purchases ──
+  staffEvent(NotificationType.PURCHASE_INVOICE_POSTED, 'purchase_invoice', 'فاتورة مشتريات مرحّلة', 'عند ترحيل فاتورة مشتريات — المورد والقيمة (والمصاريف المحمّلة)', ['purchase_invoices.post']),
+  staffEvent(NotificationType.PURCHASE_INVOICE_REVERSED, 'purchase_invoice', 'عكس فاتورة مشتريات', 'عند عكس فاتورة مشتريات مرحّلة، مع السبب', ['purchase_invoices.reverse']),
+  staffEvent(NotificationType.PURCHASE_RETURN_POSTED, 'purchase_return', 'مرتجع مشتريات مرحّل', 'عند ترحيل مرتجع مشتريات للمورد', ['purchase_returns.post']),
+  staffEvent(NotificationType.PURCHASE_RETURN_REVERSED, 'purchase_return', 'عكس مرتجع مشتريات', 'عند عكس مرتجع مشتريات مرحّل', ['purchase_returns.reverse']),
+
+  // ── stock level ──
+  staffEvent(NotificationType.STOCK_REORDER, 'stock_level', 'وصول منتج لحد إعادة الطلب', 'بعد بيع أو تسليم أو مرتجع مشتريات يجعل رصيد المنتج في المخزن عند حد إعادة الطلب أو أقل (مرة يومياً لكل منتج ومخزن)', ['stock.view']),
+  staffEvent(NotificationType.STOCK_OUT, 'stock_level', 'نفاد منتج من مخزن', 'عندما يصبح رصيد المنتج في المخزن صفراً أو أقل (مرة يومياً لكل منتج ومخزن)', ['stock.view']),
 ];
 
 const BY_TYPE = new Map(NOTIFICATION_CATALOG.map((d) => [d.type as string, d]));

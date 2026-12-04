@@ -17,6 +17,7 @@ import { UpdatePurchaseInvoiceDto } from './dto/update-purchase-invoice.dto';
 import { ReversePurchaseInvoiceDto } from './dto/reverse-purchase-invoice.dto';
 import { PurchaseInvoiceQueryDto } from './dto/purchase-invoice-query.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { SalesNotifications } from '../notification/producers/sales.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -28,6 +29,7 @@ export class PurchaseInvoiceController {
   constructor(
     private readonly service: PurchaseInvoiceService,
     private readonly posting: PurchaseInvoicePostingService,
+    private readonly notify: SalesNotifications,
   ) {}
 
   @Get('products')
@@ -112,7 +114,7 @@ export class PurchaseInvoiceController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.post(id, actorId, branchScope);
+    return this.posting.post(id, actorId, branchScope).then((r) => (this.notify.purchaseInvoice(id, 'posted', actorId), r));
   }
 
   @Post(':id/reverse')
@@ -125,6 +127,6 @@ export class PurchaseInvoiceController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.reverse(id, dto, actorId, branchScope);
+    return this.posting.reverse(id, dto, actorId, branchScope).then((r) => (this.notify.purchaseInvoice(id, 'reversed', actorId), r));
   }
 }

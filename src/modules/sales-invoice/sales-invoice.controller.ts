@@ -20,6 +20,7 @@ import { QuickSaleDto } from './dto/quick-sale.dto';
 import { QuickSaleService } from './quick-sale.service';
 import { SalesInvoiceQueryDto } from './dto/sales-invoice-query.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { SalesNotifications } from '../notification/producers/sales.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -31,6 +32,7 @@ export class SalesInvoiceController {
   constructor(
     private readonly service: SalesInvoiceService,
     private readonly posting: SalesInvoicePostingService,
+    private readonly notify: SalesNotifications,
     private readonly quick: QuickSaleService,
   ) {}
 
@@ -80,7 +82,7 @@ export class SalesInvoiceController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.quick.createAndPost(dto, actorId, branchScope);
+    return this.quick.createAndPost(dto, actorId, branchScope).then((r) => (this.notify.salesInvoicePosted(r.id, actorId), r));
   }
 
   @Post('quick/draft')
@@ -118,7 +120,7 @@ export class SalesInvoiceController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.quick.updateAndPost(id, dto, actorId, branchScope);
+    return this.quick.updateAndPost(id, dto, actorId, branchScope).then((r) => (this.notify.salesInvoicePosted(id, actorId), r));
   }
 
   @Post()
@@ -167,7 +169,7 @@ export class SalesInvoiceController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.post(id, actorId, branchScope);
+    return this.posting.post(id, actorId, branchScope).then((r) => (this.notify.salesInvoicePosted(id, actorId), r));
   }
 
   @Get(':id/reversal-impact')
@@ -187,6 +189,6 @@ export class SalesInvoiceController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.reverse(id, dto, actorId, branchScope);
+    return this.posting.reverse(id, dto, actorId, branchScope).then((r) => (this.notify.salesInvoiceReversed(id, actorId), r));
   }
 }
