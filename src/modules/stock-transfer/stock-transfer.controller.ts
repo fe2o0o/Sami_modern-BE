@@ -16,6 +16,7 @@ import { UpdateStockTransferDto } from './dto/update-stock-transfer.dto';
 import { StockTransferQueryDto } from './dto/stock-transfer-query.dto';
 import { ReverseStockTransferDto } from './dto/reverse-stock-transfer.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { InventoryNotifications } from '../notification/producers/inventory.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -24,7 +25,10 @@ import { RequirePermissions } from '../permissions/decorators/require-permission
 @ApiBearerAuth('access-token')
 @Controller('inventory/transfers')
 export class StockTransferController {
-  constructor(private readonly service: StockTransferService) {}
+  constructor(
+    private readonly service: StockTransferService,
+    private readonly notify: InventoryNotifications,
+  ) {}
 
   @Get('summary')
   @RequirePermissions('stock_transfers.view')
@@ -93,7 +97,7 @@ export class StockTransferController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.post(id, actorId, branchScope);
+    return this.service.post(id, actorId, branchScope).then((r) => (this.notify.transfer(id, 'posted', actorId), r));
   }
 
   @Post(':id/reverse')
@@ -106,6 +110,6 @@ export class StockTransferController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.reverse(id, dto, actorId, branchScope);
+    return this.service.reverse(id, dto, actorId, branchScope).then((r) => (this.notify.transfer(id, 'reversed', actorId), r));
   }
 }

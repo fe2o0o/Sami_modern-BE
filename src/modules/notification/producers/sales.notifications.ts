@@ -458,7 +458,7 @@ export class SalesNotifications {
 
   // ── stock level ─────────────────────────────────────
 
-  private async stockCheck(sql: string, params: unknown[], actorId: string | undefined): Promise<void> {
+  async stockCheck(sql: string, params: unknown[], actorId: string | undefined): Promise<void> {
     const pairs: { productId: string; warehouseId: string }[] = await this.dataSource.query(sql, params);
     await this.stockLevels(pairs, actorId);
   }

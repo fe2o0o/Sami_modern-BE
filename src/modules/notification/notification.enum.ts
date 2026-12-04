@@ -50,6 +50,10 @@ export enum NotificationType {
   PURCHASE_RETURN_REVERSED = 'purchase_return.reversed',
 
   // ── Inventory ──
+  STOCK_TRANSFER_POSTED = 'stock_transfer.posted',
+  STOCK_TRANSFER_REVERSED = 'stock_transfer.reversed',
+  INVENTORY_ADJUSTMENT_POSTED = 'inventory_adjustment.posted',
+  INVENTORY_ADJUSTMENT_REVERSED = 'inventory_adjustment.reversed',
   STOCK_REORDER = 'stock.reorder',
   STOCK_OUT = 'stock.out',
 }

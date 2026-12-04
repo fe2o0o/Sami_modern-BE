@@ -17,6 +17,7 @@ import { UpdateInventoryAdjustmentDto } from './dto/update-inventory-adjustment.
 import { InventoryAdjustmentQueryDto } from './dto/inventory-adjustment-query.dto';
 import { ReverseInventoryAdjustmentDto } from './dto/reverse-inventory-adjustment.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
+import { InventoryNotifications } from '../notification/producers/inventory.notifications';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -28,6 +29,7 @@ export class InventoryAdjustmentController {
   constructor(
     private readonly service: InventoryAdjustmentService,
     private readonly posting: InventoryAdjustmentPostingService,
+    private readonly notify: InventoryNotifications,
   ) {}
 
   @Get('summary')
@@ -97,7 +99,7 @@ export class InventoryAdjustmentController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.post(id, actorId, branchScope);
+    return this.posting.post(id, actorId, branchScope).then((r) => (this.notify.adjustment(id, 'posted', actorId), r));
   }
 
   @Post(':id/reverse')
@@ -110,6 +112,6 @@ export class InventoryAdjustmentController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.reverse(id, dto, actorId, branchScope);
+    return this.posting.reverse(id, dto, actorId, branchScope).then((r) => (this.notify.adjustment(id, 'reversed', actorId), r));
   }
 }

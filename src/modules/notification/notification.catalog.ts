@@ -59,6 +59,8 @@ export const NOTIFICATION_GROUPS: NotificationGroupDef[] = [
   { group: 'sales_commission', module: 'sales', labelAr: 'عمولات البائعين' },
   { group: 'purchase_invoice', module: 'purchases', labelAr: 'فواتير المشتريات' },
   { group: 'purchase_return', module: 'purchases', labelAr: 'مردودات المشتريات' },
+  { group: 'stock_transfer', module: 'inventory', labelAr: 'التحويلات بين المخازن' },
+  { group: 'inventory_adjustment', module: 'inventory', labelAr: 'تسويات المخزون' },
   { group: 'stock_level', module: 'inventory', labelAr: 'مستوى المخزون' },
 ];
 
@@ -203,8 +205,14 @@ export const NOTIFICATION_CATALOG: NotificationEventDef[] = [
   staffEvent(NotificationType.PURCHASE_RETURN_POSTED, 'purchase_return', 'مرتجع مشتريات مرحّل', 'عند ترحيل مرتجع مشتريات للمورد', ['purchase_returns.post']),
   staffEvent(NotificationType.PURCHASE_RETURN_REVERSED, 'purchase_return', 'عكس مرتجع مشتريات', 'عند عكس مرتجع مشتريات مرحّل', ['purchase_returns.reverse']),
 
+  // ── stock transfers / adjustments ──
+  staffEvent(NotificationType.STOCK_TRANSFER_POSTED, 'stock_transfer', 'تحويل مخزني مرحّل', 'عند ترحيل تحويل بضاعة بين مخزنين — يصل لفرعي المخزنين', ['stock_transfers.post']),
+  staffEvent(NotificationType.STOCK_TRANSFER_REVERSED, 'stock_transfer', 'عكس تحويل مخزني', 'عند عكس تحويل مرحّل، مع السبب', ['stock_transfers.reverse']),
+  staffEvent(NotificationType.INVENTORY_ADJUSTMENT_POSTED, 'inventory_adjustment', 'تسوية مخزون مرحّلة', 'عند ترحيل تسوية (زيادة أو عجز) — الأصناف والقيمة', ['inventory_adjustments.post']),
+  staffEvent(NotificationType.INVENTORY_ADJUSTMENT_REVERSED, 'inventory_adjustment', 'عكس تسوية مخزون', 'عند عكس تسوية مرحّلة، مع السبب', ['inventory_adjustments.reverse']),
+
   // ── stock level ──
-  staffEvent(NotificationType.STOCK_REORDER, 'stock_level', 'وصول منتج لحد إعادة الطلب', 'بعد بيع أو تسليم أو مرتجع مشتريات يجعل رصيد المنتج في المخزن عند حد إعادة الطلب أو أقل (مرة يومياً لكل منتج ومخزن)', ['stock.view']),
+  staffEvent(NotificationType.STOCK_REORDER, 'stock_level', 'وصول منتج لحد إعادة الطلب', 'بعد بيع أو تسليم أو مرتجع مشتريات أو تحويل أو تسوية يجعل رصيد المنتج في المخزن عند حد إعادة الطلب أو أقل (مرة يومياً لكل منتج ومخزن)', ['stock.view']),
   staffEvent(NotificationType.STOCK_OUT, 'stock_level', 'نفاد منتج من مخزن', 'عندما يصبح رصيد المنتج في المخزن صفراً أو أقل (مرة يومياً لكل منتج ومخزن)', ['stock.view']),
 ];
 
