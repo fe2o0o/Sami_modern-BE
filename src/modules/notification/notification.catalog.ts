@@ -26,13 +26,27 @@ export interface NotificationEventDef {
 
 export interface NotificationGroupDef {
   group: string;
+  /** The module (top-level tab) the group belongs to. */
+  module: string;
   labelAr: string;
 }
 
+export interface NotificationModuleDef {
+  module: string;
+  labelAr: string;
+  /** Flaticon class for the module tab. */
+  icon: string;
+}
+
+/** Top level of «إعدادات الإشعارات» — one tab per ERP module. */
+export const NOTIFICATION_MODULES: NotificationModuleDef[] = [
+  { module: 'hr', labelAr: 'الموارد البشرية', icon: 'fi fi-rr-users-alt' },
+];
+
 export const NOTIFICATION_GROUPS: NotificationGroupDef[] = [
-  { group: 'hr_leave', labelAr: 'الإجازات' },
-  { group: 'hr_permission', labelAr: 'الأذونات (مأمورية / شخصي)' },
-  { group: 'hr_request', labelAr: 'طلبات الموظفين' },
+  { group: 'hr_leave', module: 'hr', labelAr: 'الإجازات' },
+  { group: 'hr_permission', module: 'hr', labelAr: 'الأذونات (مأمورية / شخصي)' },
+  { group: 'hr_request', module: 'hr', labelAr: 'طلبات الموظفين' },
 ];
 
 const STAFF_ON = { enabled: true, notifyPermissionHolders: true, notifyEmployee: false, branchScoped: true };

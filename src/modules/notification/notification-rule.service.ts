@@ -7,7 +7,7 @@ import {
 } from '../permissions/permissions.service';
 import { PERMISSION_ACTION_LABELS, PERMISSION_CATALOG, PermissionAction } from '../permissions/permission.catalog';
 import { NotificationRule } from './entities/notification-rule.entity';
-import { NOTIFICATION_CATALOG, NOTIFICATION_GROUPS, NotificationEventDef, notificationEventDef } from './notification.catalog';
+import { NOTIFICATION_CATALOG, NOTIFICATION_GROUPS, NOTIFICATION_MODULES, NotificationEventDef, notificationEventDef } from './notification.catalog';
 import { UpdateNotificationRuleDto } from './dto/notification-rule.dto';
 
 /** The rule in force for an event: the admin's row, or the catalog defaults. */
@@ -146,10 +146,15 @@ export class NotificationRuleService {
       ) as Promise<{ id: string; name: string; username: string; roleName: string }[]>,
     ]);
     return {
-      groups: NOTIFICATION_GROUPS.map((g) => ({
-        group: g.group,
-        labelAr: g.labelAr,
-        events: NOTIFICATION_CATALOG.filter((d) => d.group === g.group).map((d) => this.describe(d, rows.get(d.type))),
+      modules: NOTIFICATION_MODULES.map((m) => ({
+        module: m.module,
+        labelAr: m.labelAr,
+        icon: m.icon,
+        groups: NOTIFICATION_GROUPS.filter((g) => g.module === m.module).map((g) => ({
+          group: g.group,
+          labelAr: g.labelAr,
+          events: NOTIFICATION_CATALOG.filter((d) => d.group === g.group).map((d) => this.describe(d, rows.get(d.type))),
+        })),
       })),
       roles,
       users,
