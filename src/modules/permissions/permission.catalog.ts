@@ -143,6 +143,7 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
       { module: 'fiscal_years', labelAr: 'السنوات المالية والفترات', actions: [A.VIEW, A.MANAGE] },
       { module: 'users', labelAr: 'المستخدمون', actions: CRUD },
       { module: 'roles', labelAr: 'الأدوار والصلاحيات', actions: CRUD },
+      { module: 'notification_settings', labelAr: 'إعدادات الإشعارات', actions: [A.VIEW, A.EDIT] },
       // Data-scope override: holders see data across ALL branches instead of
       // being restricted to their own branch. ADMIN bypasses this implicitly.
       { module: 'all_branches', labelAr: 'الوصول لبيانات كل الفروع', actions: [A.VIEW] },

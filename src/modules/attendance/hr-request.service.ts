@@ -9,8 +9,7 @@ import { ApproveAdvanceRequestDto, HrRequestBodyDto, HrRequestUpdateDto, HrReque
 import { AdvanceService } from '../hr/advance.service';
 import { EmployeeAdvance } from '../hr/entities/employee-advance.entity';
 import { cairoToday } from './attendance-time.util';
-import { NotificationService } from '../notification/notification.service';
-import { NotificationType } from '../notification/notification.enum';
+import { HrNotifications } from '../notification/producers/hr.notifications';
 
 const OPEN = [HrRequestStatus.NEW, HrRequestStatus.IN_PROGRESS];
 
@@ -21,7 +20,7 @@ export class HrRequestService {
     private readonly dataSource: DataSource,
     private readonly attendance: AttendanceService,
     private readonly advances: AdvanceService,
-    private readonly notifications: NotificationService,
+    private readonly hrNotify: HrNotifications,
   ) {}
 
   async create(employeeId: string, dto: HrRequestBodyDto) {
@@ -39,25 +38,8 @@ export class HrRequestService {
         status: HrRequestStatus.NEW,
       }),
     );
-    void this.notifyCreated(saved);
+    this.hrNotify.hrRequestCreated(saved);
     return saved;
-  }
-
-  /** «طلب جديد من موظف» → whoever handles HR requests for the employee's branches. */
-  private async notifyCreated(r: HrRequest) {
-    const emp = await this.attendance.employeeBrief(r.employeeId).catch(() => ({ name: '', branchIds: [] as string[] }));
-    await this.notifications.notifyByPermission(
-      { permissions: ['hr_requests.manage'], branchIds: emp.branchIds },
-      {
-        type: NotificationType.HR_REQUEST_CREATED,
-        title: 'طلب جديد من {name}',
-        body: r.subject,
-        params: { name: emp.name },
-        link: '/app/hr/requests',
-        entityType: 'hr_request',
-        entityId: r.id,
-      },
-    );
   }
 
   async mine(employeeId: string) {
@@ -70,7 +52,9 @@ export class HrRequestService {
     if (!r) throw new NotFoundException('لم يتم العثور على الطلب');
     if (r.status !== HrRequestStatus.NEW) throw new BadRequestException('يمكن سحب الطلب قبل أن تبدأ الموارد البشرية فيه فقط');
     await repo.update(id, { status: HrRequestStatus.CANCELLED });
-    return repo.findOne({ where: { id } });
+    const saved = await repo.findOne({ where: { id } });
+    if (saved) this.hrNotify.hrRequestWithdrawn(saved);
+    return saved;
   }
 
   private scoped(scope: BranchScope): SelectQueryBuilder<HrRequest> {
@@ -131,7 +115,10 @@ export class HrRequestService {
     if (dto.status === HrRequestStatus.REJECTED && !dto.reply?.trim()) throw new BadRequestException('اكتب سبب الرفض في الرد');
     const repo = this.dataSource.getRepository(HrRequest);
     await repo.update(id, { status: dto.status, reply: dto.reply?.trim() || r.reply, handledByUserId: userId ?? null, handledAt: new Date() });
-    return repo.findOne({ where: { id } });
+    const saved = await repo.findOne({ where: { id } });
+    // tell the employee only when something changed for them (status or reply)
+    if (saved && (saved.status !== r.status || (saved.reply ?? '') !== (r.reply ?? ''))) this.hrNotify.hrRequestUpdated(saved, userId);
+    return saved;
   }
 
   /**
@@ -146,7 +133,7 @@ export class HrRequestService {
     if (r.requestType !== HrRequestType.ADVANCE) throw new BadRequestException('هذا الطلب ليس طلب سلفة');
     if (!OPEN.includes(r.status)) throw new BadRequestException('الطلب مغلق بالفعل');
     if (r.advanceId) throw new BadRequestException('تم اعتماد السلفة لهذا الطلب بالفعل');
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const locked = await manager.findOne(HrRequest, { where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!locked || locked.advanceId || !OPEN.includes(locked.status)) throw new BadRequestException('تم التعامل مع الطلب بالفعل — حدّث الصفحة');
       const advance = await this.advances.createApproved(
@@ -171,6 +158,8 @@ export class HrRequestService {
         advance: { id: advance.id, amount: advance.amount, installmentsCount: advance.installmentsCount, status: advance.status },
       };
     });
+    if (result.request) this.hrNotify.hrRequestUpdated(result.request, userId);
+    return result;
   }
 
   /** Adds the linked advance (number, status) to requests — ERP list and the employee's own list. */

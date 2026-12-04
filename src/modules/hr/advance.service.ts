@@ -17,6 +17,7 @@ import { HrPostingHelper } from './hr-posting.helper';
 import { HrRequest } from '../attendance/entities/hr-request.entity';
 import { HrRequestStatus } from '../attendance/attendance.enum';
 import { businessToday } from '../../common/utils/business-date.util';
+import { HrNotifications } from '../notification/producers/hr.notifications';
 
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 /** «Today» in Egypt (the server may run on UTC). */
@@ -42,6 +43,7 @@ export class AdvanceService {
     private readonly sequences: SequenceService,
     private readonly journals: JournalEntryService,
     private readonly posting: HrPostingHelper,
+    private readonly hrNotify: HrNotifications,
   ) {}
 
   // ── read ───────────────────────────────────────────────
@@ -265,7 +267,7 @@ export class AdvanceService {
   }
 
   async cancel(id: string, dto: HrReasonDto, actorId: string | undefined, scope: BranchScope) {
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       const a = await this.lock(id, manager, scope);
       if (a.status !== AdvanceStatus.DRAFT && a.status !== AdvanceStatus.APPROVED) throw new BadRequestException('لا يمكن إلغاء سلفة بعد صرفها — استخدم العكس');
       a.status = AdvanceStatus.CANCELLED;
@@ -275,11 +277,13 @@ export class AdvanceService {
       await this.closeLinkedRequest(a.id, HrRequestStatus.REJECTED, `تم إلغاء السلفة: ${a.cancelReason}`, actorId, manager);
       return saved;
     });
+    this.hrNotify.advanceRequestClosed(saved.id, actorId);
+    return saved;
   }
 
   /** Pay the approved advance: DR employee advances [employee] / CR treasury|bank. */
   async pay(id: string, dto: PayAdvanceDto, actorId: string | undefined, scope: BranchScope) {
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       const a = await this.lock(id, manager, scope);
       if (a.status !== AdvanceStatus.APPROVED) throw new BadRequestException('لا يمكن صرف سلفة غير معتمدة');
       const { advances } = await this.posting.accounts(manager);
@@ -324,6 +328,8 @@ export class AdvanceService {
       await this.closeLinkedRequest(a.id, HrRequestStatus.DONE, `تم صرف السلفة ${number} بتاريخ ${dto.paidDate} — تُخصم على ${a.installmentsCount} قسط`, actorId, manager);
       return saved;
     });
+    this.hrNotify.advanceRequestClosed(saved.id, actorId);
+    return saved;
   }
 
   /**
@@ -405,7 +411,7 @@ export class AdvanceService {
    * payroll deducts its installments, cash repayments work as usual.
    */
   async linkExistingBalance(id: string, dto: LinkAdvanceBalanceDto, actorId: string | undefined, scope: BranchScope) {
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       const a = await this.lock(id, manager, scope);
       if (a.status !== AdvanceStatus.APPROVED) throw new BadRequestException('يمكن التسجيل من رصيد قائم لسلفة معتمدة فقط');
       const entry = (await this.linkableEntries(a.employeeId, manager, a.id)).find((r) => r.journalEntryId === dto.journalEntryId);
@@ -435,6 +441,8 @@ export class AdvanceService {
       await this.closeLinkedRequest(a.id, HrRequestStatus.DONE, `تم تسجيل السلفة ${number} — تُخصم على ${a.installmentsCount} قسط`, actorId, manager);
       return saved;
     });
+    this.hrNotify.advanceRequestClosed(saved.id, actorId);
+    return saved;
   }
 
   /** Reverse a paid advance (only while nothing has been repaid). */

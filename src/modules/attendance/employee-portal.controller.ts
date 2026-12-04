@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
@@ -16,6 +16,8 @@ import { PermissionService } from './permission.service';
 import { PermissionBodyDto, PermissionPreviewQueryDto } from './dto/permission.dto';
 import { AppFeature, HrRequestStatus, LeaveRequestStatus, RequestSource, appFeaturesOf } from './attendance.enum';
 import { cairoToday } from './attendance-time.util';
+import { NotificationService } from '../notification/notification.service';
+import { NotificationQueryDto } from '../notification/dto/notification-query.dto';
 import { AppListQueryDto, MySalesQueryDto, HrRequestBodyDto, LeavePreviewQueryDto, LeaveRequestBodyDto, ProductionListQueryDto, ProductionStageMoveDto } from './dto/leave.dto';
 
 /** «بوابة الموظف» — home summary, leave, HR requests, product catalog, customer balances. */
@@ -35,7 +37,42 @@ export class EmployeePortalController {
     private readonly permissions: PermissionService,
     private readonly dataSource: DataSource,
     private readonly productionPortal: ProductionPortalService,
+    private readonly notifications: NotificationService,
   ) {}
+
+  // ── «الإشعارات» — the signed-in employee's own inbox only (rows filtered by employee id) ──
+  @Get('notifications')
+  @ApiOperation({ summary: 'إشعاراتي (بوابة الموظف)' })
+  myNotifications(@CurrentEmployee() e: Employee, @Query() q: NotificationQueryDto) {
+    return this.notifications.findMine({ employeeId: e.id }, q);
+  }
+
+  @Get('notifications/unread-count')
+  myUnreadNotifications(@CurrentEmployee() e: Employee) {
+    return this.notifications.unreadCount({ employeeId: e.id });
+  }
+
+  @Post('notifications/read-all')
+  @HttpCode(200)
+  readAllNotifications(@CurrentEmployee() e: Employee) {
+    return this.notifications.markAllRead({ employeeId: e.id });
+  }
+
+  @Post('notifications/:id/read')
+  @HttpCode(200)
+  readNotification(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string) {
+    return this.notifications.markRead({ employeeId: e.id }, id);
+  }
+
+  @Delete('notifications/read')
+  clearReadNotifications(@CurrentEmployee() e: Employee) {
+    return this.notifications.removeRead({ employeeId: e.id });
+  }
+
+  @Delete('notifications/:id')
+  removeNotification(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string) {
+    return this.notifications.remove({ employeeId: e.id }, id);
+  }
 
   // ── «التصنيع» (operations supervisor) ──
   @Get('production/orders')

@@ -8,8 +8,9 @@ import {
 import { NotificationSeverity } from '../notification.enum';
 
 /**
- * One in-app notification for ONE recipient user (a fan-out row per user, so
- * read state is per user). Lean table — no soft delete / versioning; old read
+ * One in-app notification for ONE recipient — an ERP user (`userId`) or an
+ * employee of «بوابة الموظف» (`employeeId`); exactly one of the two is set.
+ * A fan-out row per recipient, so read state is per recipient. Lean table — no soft delete / versioning; old read
  * rows are purged by NotificationService.
  *
  * `title` / `body` are Arabic source text with optional `{placeholders}` filled
@@ -21,13 +22,21 @@ import { NotificationSeverity } from '../notification.enum';
 @Index('UQ_notifications_user_dedupe', ['userId', 'dedupeKey'], {
   unique: true,
 })
+@Index('IDX_notifications_employee_read', ['employeeId', 'readAt'])
+@Index('UQ_notifications_employee_dedupe', ['employeeId', 'dedupeKey'], {
+  unique: true,
+})
 export class Notification {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  /** Recipient (users.id). */
-  @Column({ type: 'uuid' })
-  userId!: string;
+  /** Recipient ERP user (users.id) — null for an employee-portal notification. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  userId!: string | null;
+
+  /** Recipient employee (employees.id) — «بوابة الموظف»; null for an ERP user. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  employeeId!: string | null;
 
   /** NotificationType value, e.g. `leave_request.created`. */
   @Column({ type: 'varchar', length: 60 })

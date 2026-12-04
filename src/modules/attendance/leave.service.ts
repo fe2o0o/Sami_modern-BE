@@ -11,8 +11,7 @@ import { AttendanceCalcService } from './attendance-calc.service';
 import { AttendanceService } from './attendance.service';
 import { AttendanceDayStatus, LeaveRequestStatus, RequestSource } from './attendance.enum';
 import { cairoToday } from './attendance-time.util';
-import { NotificationService } from '../notification/notification.service';
-import { NotificationType } from '../notification/notification.enum';
+import { HrNotifications } from '../notification/producers/hr.notifications';
 import {
   CreateLeaveRequestDto,
   CreateLeaveTypeDto,
@@ -48,7 +47,7 @@ export class LeaveService {
     private readonly dataSource: DataSource,
     private readonly calc: AttendanceCalcService,
     private readonly attendance: AttendanceService,
-    private readonly notifications: NotificationService,
+    private readonly hrNotify: HrNotifications,
   ) {}
 
   // ── types ────────────────────────────────────────────
@@ -233,26 +232,8 @@ export class LeaveService {
         createdByUserId: userId,
       }),
     );
-    if (notify) void this.notifyCreated(saved, userId);
+    if (notify) this.hrNotify.leaveCreated(saved, userId);
     return saved;
-  }
-
-  /** «طلب إجازة جديد» → leave approvers of the employee's branches (not the HR user who entered it). */
-  private async notifyCreated(r: LeaveRequest, actorUserId: string | null) {
-    const emp = await this.attendance.employeeBrief(r.employeeId).catch(() => ({ name: '', branchIds: [] as string[] }));
-    await this.notifications.notifyByPermission(
-      { permissions: ['leaves.approve'], branchIds: emp.branchIds, excludeUserIds: [actorUserId] },
-      {
-        type: NotificationType.LEAVE_REQUEST_CREATED,
-        title: 'طلب إجازة جديد من {name}',
-        body: '{type} — {days} يوم من {from} إلى {to}',
-        params: { name: emp.name, type: r.leaveTypeName ?? '', days: Number(r.days), from: String(r.fromDate), to: String(r.toDate) },
-        link: '/app/hr/leaves',
-        entityType: 'leave_request',
-        entityId: r.id,
-        actorUserId,
-      },
-    );
   }
 
   /** HR enters a leave for an employee (optionally approved at once). */
@@ -345,7 +326,9 @@ export class LeaveService {
     if (to === LeaveRequestStatus.REJECTED && !dto.note?.trim()) throw new BadRequestException('اكتب سبب الرفض');
 
     await repo.update(id, { status: to, decidedByUserId: userId ?? null, decidedAt: new Date(), decisionNote: dto.note?.trim() || null });
-    return repo.findOne({ where: { id } });
+    const saved = await repo.findOne({ where: { id } });
+    if (saved) this.hrNotify.leaveDecided(saved, userId);
+    return saved;
   }
 
   /** The employee withdraws a request that is still pending. */
@@ -355,6 +338,8 @@ export class LeaveService {
     if (!l) throw new NotFoundException('لم يتم العثور على طلب الإجازة');
     if (l.status !== LeaveRequestStatus.PENDING) throw new BadRequestException('يمكن سحب الطلب قبل البت فيه فقط');
     await repo.update(id, { status: LeaveRequestStatus.CANCELLED, decidedAt: new Date(), decisionNote: 'سحبه الموظف' });
-    return repo.findOne({ where: { id } });
+    const saved = await repo.findOne({ where: { id } });
+    if (saved) this.hrNotify.leaveWithdrawn(saved);
+    return saved;
   }
 }

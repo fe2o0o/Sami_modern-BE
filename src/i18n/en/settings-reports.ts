@@ -132,4 +132,9 @@ export const settingsReports: Record<string, string> = {
   'لا تملك صلاحية على هذه الخزينة': 'You do not have access to this cash box',
   'الحساب البنكي غير موجود': 'Bank account not found',
   'لا تملك صلاحية على هذا الحساب البنكي': 'You do not have access to this bank account',
+  "تم حفظ إعداد الإشعار": "Notification setting saved",
+  "تمت استعادة الإعداد الافتراضي": "Default restored",
+  "نوع الإشعار غير معروف": "Unknown notification type",
+  "أحد الأدوار المختارة غير موجود": "One of the selected roles doesn't exist",
+  "أحد المستخدمين المختارين غير موجود": "One of the selected users doesn't exist",
 };

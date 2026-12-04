@@ -28,25 +28,25 @@ export class NotificationController {
     @CurrentUser('userId') userId: string,
     @Query() q: NotificationQueryDto,
   ) {
-    return this.service.findMine(userId, q);
+    return this.service.findMine({ userId }, q);
   }
 
   @Get('unread-count')
   @ApiOperation({ summary: 'عدد الإشعارات غير المقروءة' })
   unreadCount(@CurrentUser('userId') userId: string) {
-    return this.service.unreadCount(userId);
+    return this.service.unreadCount({ userId });
   }
 
   @Patch('read-all')
   @ApiOperation({ summary: 'تعليم كل الإشعارات كمقروءة' })
   markAllRead(@CurrentUser('userId') userId: string) {
-    return this.service.markAllRead(userId);
+    return this.service.markAllRead({ userId });
   }
 
   @Delete('read')
   @ApiOperation({ summary: 'حذف الإشعارات المقروءة' })
   removeRead(@CurrentUser('userId') userId: string) {
-    return this.service.removeRead(userId);
+    return this.service.removeRead({ userId });
   }
 
   @Patch(':id/read')
@@ -55,7 +55,7 @@ export class NotificationController {
     @CurrentUser('userId') userId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.service.markRead(userId, id);
+    return this.service.markRead({ userId }, id);
   }
 
   @Delete(':id')
@@ -64,6 +64,6 @@ export class NotificationController {
     @CurrentUser('userId') userId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.service.remove(userId, id);
+    return this.service.remove({ userId }, id);
   }
 }

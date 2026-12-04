@@ -13,6 +13,7 @@ import { AttendanceDayStatus, LeaveRequestStatus, PERMISSION_TYPE_LABELS, Permis
 import { addDays, cairoToday, hhmmToMinutes, monthRange } from './attendance-time.util';
 import { CreatePermissionDto, PermissionBodyDto, PermissionSettingsDto, PermissionsQueryDto } from './dto/permission.dto';
 import { DecisionDto } from './dto/leave.dto';
+import { HrNotifications } from '../notification/producers/hr.notifications';
 
 const ACTIVE = [LeaveRequestStatus.PENDING, LeaveRequestStatus.APPROVED];
 /** How far back / ahead a permission may be requested. */
@@ -42,6 +43,7 @@ export class PermissionService {
     private readonly dataSource: DataSource,
     private readonly calc: AttendanceCalcService,
     private readonly attendance: AttendanceService,
+    private readonly hrNotify: HrNotifications,
   ) {}
 
   // ── settings ─────────────────────────────────────────
@@ -159,14 +161,14 @@ export class PermissionService {
     return { minutes: v.minutes, balance: v.balance, countsAgainstCap: personal, enough: !err, message: err };
   }
 
-  async create(emp: Employee, body: PermissionBodyDto, source: RequestSource, userId: string | null) {
+  async create(emp: Employee, body: PermissionBodyDto, source: RequestSource, userId: string | null, notify = true) {
     const v = await this.validate(emp, body);
     if (body.permissionType === PermissionType.PERSONAL) {
       const err = this.capError(v.minutes, v.balance);
       if (err) throw new BadRequestException(err);
     }
     const repo = this.dataSource.getRepository(AttendancePermission);
-    return repo.save(
+    const saved = await repo.save(
       repo.create({
         employeeId: emp.id,
         permissionType: body.permissionType,
@@ -181,6 +183,8 @@ export class PermissionService {
         createdByUserId: userId,
       }),
     );
+    if (notify) this.hrNotify.permissionCreated(saved, userId);
+    return saved;
   }
 
   async createByHr(dto: CreatePermissionDto, user: AuthenticatedUser, scope: BranchScope) {
@@ -189,7 +193,7 @@ export class PermissionService {
     if (dto.approveNow && !user.isSuperAdmin && !user.permissions.includes('work_permissions.approve')) {
       throw new ForbiddenException('ليس لديك صلاحية لاعتماد الأذونات');
     }
-    const p = await this.create(emp, dto, RequestSource.ERP, user.userId);
+    const p = await this.create(emp, dto, RequestSource.ERP, user.userId, !dto.approveNow);
     return dto.approveNow ? this.decide(p.id, LeaveRequestStatus.APPROVED, { note: null }, user.userId, scope) : p;
   }
 
@@ -277,7 +281,9 @@ export class PermissionService {
     if (to === LeaveRequestStatus.REJECTED && !dto.note?.trim()) throw new BadRequestException('اكتب سبب الرفض');
 
     await repo.update(id, { status: to, decidedByUserId: userId ?? null, decidedAt: new Date(), decisionNote: dto.note?.trim() || null });
-    return repo.findOne({ where: { id } });
+    const saved = await repo.findOne({ where: { id } });
+    if (saved) this.hrNotify.permissionDecided(saved, userId);
+    return saved;
   }
 
   /** The employee withdraws a request that is still pending. */
@@ -287,6 +293,8 @@ export class PermissionService {
     if (!p) throw new NotFoundException('لم يتم العثور على الإذن');
     if (p.status !== LeaveRequestStatus.PENDING) throw new BadRequestException('يمكن سحب الطلب قبل البت فيه فقط');
     await repo.update(id, { status: LeaveRequestStatus.CANCELLED, decidedAt: new Date(), decisionNote: 'سحبه الموظف' });
-    return repo.findOne({ where: { id } });
+    const saved = await repo.findOne({ where: { id } });
+    if (saved) this.hrNotify.permissionWithdrawn(saved);
+    return saved;
   }
 }

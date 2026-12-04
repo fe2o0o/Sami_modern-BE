@@ -6,7 +6,7 @@ import {
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, LessThan, Not, Repository } from 'typeorm';
+import { DataSource, FindOptionsWhere, IsNull, LessThan, Not, Repository } from 'typeorm';
 import { paginate } from '../../common/utils/pagination.util';
 import {
   ALL_BRANCHES_PERMISSION,
@@ -15,6 +15,8 @@ import {
 import { Notification } from './entities/notification.entity';
 import { NotificationSeverity, NotificationType } from './notification.enum';
 import { NotificationQueryDto } from './dto/notification-query.dto';
+import { notificationEventDef } from './notification.catalog';
+import { NotificationRuleService } from './notification-rule.service';
 
 /** What to deliver — the recipients are chosen by the notify* method. */
 export interface NotificationPayload {
@@ -47,6 +49,30 @@ export interface PermissionAudience {
   excludeUserIds?: (string | null | undefined)[];
 }
 
+/** Whose inbox: an ERP user, or an employee of «بوابة الموظف». */
+export type NotificationOwner = { userId: string } | { employeeId: string };
+
+/** The text of one event, without its type (the rule decides who gets it). */
+export type NotificationContent = Omit<NotificationPayload, 'type'>;
+
+/**
+ * One business event. The admin rule for `type` («إعدادات الإشعارات») decides
+ * who receives it: permission holders, extra roles / users (optionally limited
+ * to the event's branches) and/or the employee it is about.
+ */
+export interface NotificationEvent {
+  /** The branches the event belongs to (the employee's branches). */
+  branchIds?: (string | null | undefined)[] | null;
+  /** The employee the event is about — the only employee who may receive it. */
+  employeeId?: string | null;
+  /** Usually the actor — don't notify someone about their own action. */
+  excludeUserIds?: (string | null | undefined)[];
+  /** Text for ERP users (omit = staff never get this event). */
+  staff?: NotificationContent | null;
+  /** Text for the employee's portal inbox (omit = the employee never gets it). */
+  employee?: NotificationContent | null;
+}
+
 /** Read rows older than this are purged; unread rows are kept longer. */
 const READ_RETENTION_DAYS = 90;
 const UNREAD_RETENTION_DAYS = 365;
@@ -71,7 +97,68 @@ export class NotificationService
     @InjectRepository(Notification)
     private readonly repo: Repository<Notification>,
     private readonly dataSource: DataSource,
+    private readonly rules: NotificationRuleService,
   ) {}
+
+  // ── events (rule-driven) ─────────────────────────────
+
+  /**
+   * Deliver a business event according to its admin rule. Never throws.
+   * The employee copy goes ONLY to `event.employeeId` (the request owner).
+   */
+  async emit(type: string, event: NotificationEvent): Promise<void> {
+    try {
+      const def = notificationEventDef(type);
+      const rule = await this.rules.effective(type);
+      if (!rule.enabled) return;
+      if (event.staff && (!def || def.staffAudience)) {
+        const users = await this.rules.staffRecipients(type, rule, event.branchIds ?? null);
+        const exclude = new Set(event.excludeUserIds?.filter(Boolean) ?? []);
+        await this.notifyUsers(
+          users.filter((u) => !exclude.has(u)),
+          { ...event.staff, type },
+        );
+      }
+      if (event.employee && event.employeeId && rule.notifyEmployee && (!def || def.employeeAudience)) {
+        await this.notifyEmployee(event.employeeId, { ...event.employee, type });
+      }
+    } catch (err) {
+      this.logger.error(`emit failed (${type}): ${(err as Error).message}`);
+    }
+  }
+
+  /** Deliver to one employee's portal inbox. */
+  async notifyEmployee(employeeId: string, payload: NotificationPayload): Promise<number> {
+    try {
+      const res = await this.repo
+        .createQueryBuilder()
+        .insert()
+        .into(Notification)
+        .values({ ...this.row(payload), userId: null, employeeId })
+        .orIgnore()
+        .execute();
+      return (res.raw as { affectedRows?: number })?.affectedRows ?? 1;
+    } catch (err) {
+      this.logger.error(`notifyEmployee failed (${payload.type}): ${(err as Error).message}`);
+      return 0;
+    }
+  }
+
+  private row(payload: NotificationPayload) {
+    return {
+      type: payload.type,
+      severity: payload.severity ?? NotificationSeverity.INFO,
+      title: payload.title,
+      body: payload.body ?? null,
+      params: payload.params ?? null,
+      link: payload.link ?? null,
+      entityType: payload.entityType ?? null,
+      entityId: payload.entityId ?? null,
+      branchId: payload.branchId ?? null,
+      actorUserId: payload.actorUserId ?? null,
+      dedupeKey: payload.dedupeKey ?? null,
+    };
+  }
 
   // ── delivery ─────────────────────────────────────────
 
@@ -83,20 +170,7 @@ export class NotificationService
     try {
       const ids = [...new Set(userIds.filter((x): x is string => !!x))];
       if (!ids.length) return 0;
-      const rows = ids.map((userId) => ({
-        userId,
-        type: payload.type,
-        severity: payload.severity ?? NotificationSeverity.INFO,
-        title: payload.title,
-        body: payload.body ?? null,
-        params: payload.params ?? null,
-        link: payload.link ?? null,
-        entityType: payload.entityType ?? null,
-        entityId: payload.entityId ?? null,
-        branchId: payload.branchId ?? null,
-        actorUserId: payload.actorUserId ?? null,
-        dedupeKey: payload.dedupeKey ?? null,
-      }));
+      const rows = ids.map((userId) => ({ ...this.row(payload), userId, employeeId: null }));
       // orIgnore → a repeated dedupeKey for the same user is silently skipped.
       const res = await this.repo
         .createQueryBuilder()
@@ -165,10 +239,23 @@ export class NotificationService
     return rows.map((r) => r.id);
   }
 
-  // ── inbox (current user) ─────────────────────────────
+  // ── inbox (an ERP user's or an employee's own) ───────
 
-  async findMine(userId: string, q: NotificationQueryDto) {
-    const where = q.unreadOnly ? { userId, readAt: IsNull() } : { userId };
+  /** Rows of this owner only — never another user's / employee's. */
+  private own(owner: NotificationOwner, extra: FindOptionsWhere<Notification> = {}): FindOptionsWhere<Notification> {
+    return 'userId' in owner
+      ? { ...extra, userId: owner.userId }
+      : { ...extra, employeeId: owner.employeeId };
+  }
+
+  private assertOwner(owner: NotificationOwner) {
+    const id = 'userId' in owner ? owner.userId : owner.employeeId;
+    if (!id) throw new NotFoundException('لم يتم العثور على الإشعار');
+  }
+
+  async findMine(owner: NotificationOwner, q: NotificationQueryDto) {
+    this.assertOwner(owner);
+    const where = this.own(owner, q.unreadOnly ? { readAt: IsNull() } : {});
     const [items, total] = await this.repo.findAndCount({
       where,
       order: { createdAt: 'DESC' },
@@ -178,14 +265,16 @@ export class NotificationService
     return paginate(items, total, q.page, q.perPage);
   }
 
-  async unreadCount(userId: string) {
+  async unreadCount(owner: NotificationOwner) {
+    this.assertOwner(owner);
     return {
-      count: await this.repo.count({ where: { userId, readAt: IsNull() } }),
+      count: await this.repo.count({ where: this.own(owner, { readAt: IsNull() }) }),
     };
   }
 
-  async markRead(userId: string, id: string) {
-    const n = await this.repo.findOne({ where: { id, userId } });
+  async markRead(owner: NotificationOwner, id: string) {
+    this.assertOwner(owner);
+    const n = await this.repo.findOne({ where: this.own(owner, { id }) });
     if (!n) throw new NotFoundException('لم يتم العثور على الإشعار');
     if (!n.readAt) {
       n.readAt = new Date();
@@ -194,22 +283,24 @@ export class NotificationService
     return n;
   }
 
-  async markAllRead(userId: string) {
-    const res = await this.repo.update(
-      { userId, readAt: IsNull() },
-      { readAt: new Date() },
-    );
+  async markAllRead(owner: NotificationOwner) {
+    this.assertOwner(owner);
+    const res = await this.repo.update(this.own(owner, { readAt: IsNull() }), {
+      readAt: new Date(),
+    });
     return { updated: res.affected ?? 0 };
   }
 
-  async remove(userId: string, id: string) {
-    const res = await this.repo.delete({ id, userId });
+  async remove(owner: NotificationOwner, id: string) {
+    this.assertOwner(owner);
+    const res = await this.repo.delete(this.own(owner, { id }));
     if (!res.affected) throw new NotFoundException('لم يتم العثور على الإشعار');
     return { id };
   }
 
-  async removeRead(userId: string) {
-    const res = await this.repo.delete({ userId, readAt: Not(IsNull()) });
+  async removeRead(owner: NotificationOwner) {
+    this.assertOwner(owner);
+    const res = await this.repo.delete(this.own(owner, { readAt: Not(IsNull()) }));
     return { deleted: res.affected ?? 0 };
   }
 
