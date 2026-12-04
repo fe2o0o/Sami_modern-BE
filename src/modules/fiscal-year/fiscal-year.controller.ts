@@ -17,12 +17,16 @@ import { QueryFiscalYearDto } from './dto/query-fiscal-year.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
+import { FinanceNotifications } from '../notification/producers/finance.notifications';
 
 @ApiTags('Fiscal Years')
 @ApiBearerAuth('access-token')
 @Controller('fiscal-years')
 export class FiscalYearController {
-  constructor(private readonly fiscalYearService: FiscalYearService) {}
+  constructor(
+    private readonly fiscalYearService: FiscalYearService,
+    private readonly notify: FinanceNotifications,
+  ) {}
 
   @Post()
   @RequirePermissions('fiscal_years.manage')
@@ -104,7 +108,7 @@ export class FiscalYearController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('userId') actorId: string,
   ) {
-    return this.fiscalYearService.close(id, actorId);
+    return this.fiscalYearService.close(id, actorId).then((r) => (this.notify.fiscalYearChanged(id, 'closed', actorId), r));
   }
 
   @Post(':id/reopen')
@@ -114,7 +118,8 @@ export class FiscalYearController {
   reopen(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('roleId') roleId: string,
+    @CurrentUser('userId') actorId: string,
   ) {
-    return this.fiscalYearService.reopen(id, roleId);
+    return this.fiscalYearService.reopen(id, roleId).then((r) => (this.notify.fiscalYearChanged(id, 'reopened', actorId), r));
   }
 }

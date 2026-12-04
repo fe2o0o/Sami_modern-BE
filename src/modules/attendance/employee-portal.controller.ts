@@ -1,9 +1,11 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, UseGuards, Headers } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { ManufacturingNotifications } from '../notification/producers/manufacturing.notifications';
+import { WebPushService } from '../notification/web-push.service';
+import { PushEndpointDto, PushMuteDto, PushSubscribeDto } from '../notification/dto/push.dto';
 import { Employee } from '../employee/entities/employee.entity';
 import { CurrentEmployee, EmployeeAppGuard, RequireAppFeature } from './employee-app.guard';
 import { AttendanceCalcService } from './attendance-calc.service';
@@ -41,6 +43,7 @@ export class EmployeePortalController {
     private readonly productionPortal: ProductionPortalService,
     private readonly notifications: NotificationService,
     private readonly mfgNotify: ManufacturingNotifications,
+    private readonly push: WebPushService,
   ) {}
 
   // ── «الإشعارات» — the signed-in employee's own inbox only (rows filtered by employee id) ──
@@ -53,6 +56,30 @@ export class EmployeePortalController {
   @Get('notifications/poll')
   pollNotifications(@CurrentEmployee() e: Employee, @Query() q: NotificationPollDto) {
     return this.notifications.poll({ employeeId: e.id }, q.after);
+  }
+
+  // Web Push — this phone / browser
+  @Get('notifications/push/key')
+  async pushKey() {
+    return { publicKey: await this.push.publicKey() };
+  }
+
+  @Post('notifications/push/subscribe')
+  @HttpCode(200)
+  pushSubscribe(@CurrentEmployee() e: Employee, @Body() dto: PushSubscribeDto, @Headers('user-agent') ua?: string) {
+    return this.push.subscribe({ employeeId: e.id }, { ...dto, userAgent: ua ?? null });
+  }
+
+  @Post('notifications/push/unsubscribe')
+  @HttpCode(200)
+  pushUnsubscribe(@CurrentEmployee() e: Employee, @Body() dto: PushEndpointDto) {
+    return this.push.unsubscribe({ employeeId: e.id }, dto.endpoint);
+  }
+
+  @Post('notifications/push/mute')
+  @HttpCode(200)
+  pushMute(@CurrentEmployee() e: Employee, @Body() dto: PushMuteDto) {
+    return this.push.mute({ employeeId: e.id }, dto.endpoint, dto.until ? new Date(dto.until) : null);
   }
 
   @Get('notifications/unread-count')

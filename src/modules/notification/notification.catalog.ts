@@ -48,12 +48,20 @@ export const NOTIFICATION_MODULES: NotificationModuleDef[] = [
   { module: 'purchases', labelAr: 'المشتريات', icon: 'fi fi-rr-shopping-cart' },
   { module: 'inventory', labelAr: 'المخزون', icon: 'fi fi-rr-boxes' },
   { module: 'manufacturing', labelAr: 'التصنيع', icon: 'fi fi-rr-tools' },
+  { module: 'treasury', labelAr: 'الخزينة والسندات', icon: 'fi fi-rr-wallet' },
+  { module: 'accounting', labelAr: 'المحاسبة', icon: 'fi fi-rr-calculator' },
+  { module: 'security', labelAr: 'المستخدمين والأمان', icon: 'fi fi-rr-shield-check' },
+  { module: 'daily', labelAr: 'التنبيهات اليومية', icon: 'fi fi-rr-calendar-clock' },
 ];
 
 export const NOTIFICATION_GROUPS: NotificationGroupDef[] = [
   { group: 'hr_leave', module: 'hr', labelAr: 'الإجازات' },
   { group: 'hr_permission', module: 'hr', labelAr: 'الأذونات (مأمورية / شخصي)' },
   { group: 'hr_request', module: 'hr', labelAr: 'طلبات الموظفين' },
+  { group: 'hr_payroll', module: 'hr', labelAr: 'الرواتب' },
+  { group: 'hr_custody', module: 'hr', labelAr: 'العُهد' },
+  { group: 'hr_attendance', module: 'hr', labelAr: 'الحضور والانصراف' },
+  { group: 'hr_employee', module: 'hr', labelAr: 'بيانات الموظفين' },
   { group: 'sales_invoice', module: 'sales', labelAr: 'فواتير المبيعات' },
   { group: 'sales_delivery', module: 'sales', labelAr: 'التسليم' },
   { group: 'sales_return', module: 'sales', labelAr: 'مردودات المبيعات' },
@@ -66,6 +74,14 @@ export const NOTIFICATION_GROUPS: NotificationGroupDef[] = [
   { group: 'manufacturing_order', module: 'manufacturing', labelAr: 'أوامر التصنيع' },
   { group: 'manufacturing_stage', module: 'manufacturing', labelAr: 'مراحل التصنيع' },
   { group: 'manufacturing_wage', module: 'manufacturing', labelAr: 'أجور العمال' },
+  { group: 'daily_summary', module: 'daily', labelAr: 'ملخص اليوم' },
+  { group: 'daily_followup', module: 'daily', labelAr: 'متابعة يومية' },
+  { group: 'voucher', module: 'treasury', labelAr: 'سندات القبض والصرف' },
+  { group: 'customer_balance', module: 'treasury', labelAr: 'أرصدة العملاء' },
+  { group: 'journal_entry', module: 'accounting', labelAr: 'القيود' },
+  { group: 'fiscal_period', module: 'accounting', labelAr: 'الفترات والسنوات المالية' },
+  { group: 'users', module: 'security', labelAr: 'المستخدمين' },
+  { group: 'roles', module: 'security', labelAr: 'الأدوار والصلاحيات' },
 ];
 
 const STAFF_ON = { enabled: true, notifyPermissionHolders: true, notifyEmployee: false, branchScoped: true };
@@ -73,6 +89,8 @@ const EMPLOYEE_ON = { enabled: true, notifyPermissionHolders: false, notifyEmplo
 /** Sales / purchases / stock: the admin only, until the administrator widens it. */
 const ADMIN_ONLY = { enabled: true, notifyPermissionHolders: false, notifyEmployee: false, branchScoped: true, roleCodes: [SUPER_ADMIN_ROLE_CODE] };
 const ADMIN_ONLY_OFF = { ...ADMIN_ONLY, enabled: false };
+/** Company-wide events (users, fiscal periods) — not tied to a branch. */
+const ADMIN_ONLY_GLOBAL = { ...ADMIN_ONLY, branchScoped: false };
 
 const staffEvent = (
   type: NotificationType,
@@ -237,6 +255,68 @@ export const NOTIFICATION_CATALOG: NotificationEventDef[] = [
     staffAudience: false,
     defaults: { enabled: false, notifyPermissionHolders: false, notifyEmployee: true, branchScoped: true },
   },
+
+  // ── daily (sent every morning by the server) ──
+  staffEvent(NotificationType.DAILY_SUMMARY, 'daily_summary', 'ملخص الصباح', 'كل صباح: مبيعات ومرتجعات وتحصيلات ومدفوعات أمس، والتسليمات والإنتاج، وما يحتاج متابعة اليوم', ['sales_invoices.view']),
+  staffEvent(NotificationType.DAILY_DELIVERIES, 'daily_followup', 'تسليمات مستحقة ومتأخرة', 'كل صباح: التسليمات المتأخرة عن موعدها والمستحقة اليوم وغداً', ['sales_deliveries.view']),
+  staffEvent(NotificationType.DAILY_MANUFACTURING_LATE, 'daily_followup', 'أوامر تصنيع متأخرة', 'كل صباح: أوامر التصنيع التي تجاوزت موعد التسليم ولم تُنتَج، والمستحقة خلال يومين', ['manufacturing.view']),
+  staffEvent(NotificationType.DAILY_DOCUMENTS, 'daily_followup', 'مستندات موظفين تنتهي', 'كل صباح: مستندات الموظفين المنتهية أو التي تنتهي خلال 30 يوماً (بطاقة، عقد…)', ['employees.view']),
+  staffEvent(NotificationType.DAILY_STALE_DRAFTS, 'daily_followup', 'مسودات لم تُرحّل', 'كل صباح: الفواتير والسندات والتحويلات والتسويات المتروكة كمسودة أكثر من 3 أيام', ['sales_invoices.view']),
+
+  staffEvent(NotificationType.DAILY_ATTENDANCE_INCOMPLETE, 'daily_followup', 'انصراف لم يُسجَّل', 'كل صباح: الموظفون الذين سجّلوا حضور أمس ولم يسجّلوا انصراف', ['attendance.view']),
+  staffEvent(NotificationType.DAILY_OVERDUE_CUSTOMERS, 'daily_followup', 'عملاء متأخرون في السداد', 'كل صباح: العملاء الذين عليهم رصيد ولم يسدّدوا شيئاً خلال مدة السداد (30 يوماً إن لم تُحدَّد)', ['customers.view']),
+
+  // ── HR: payroll ──
+  staffEvent(NotificationType.PAYROLL_APPROVED, 'hr_payroll', 'اعتماد مسير رواتب', 'عند اعتماد مسير الرواتب وترحيل قيده — الصافي وعدد الموظفين', ['payroll.approve']),
+  staffEvent(NotificationType.PAYROLL_PAID, 'hr_payroll', 'صرف رواتب', 'عند صرف رواتب مسير (كله أو جزء منه)', ['payroll.pay']),
+  staffEvent(NotificationType.PAYROLL_REVERSED, 'hr_payroll', 'عكس مسير رواتب', 'عند عكس مسير معتمد، مع السبب', ['payroll.reverse']),
+  {
+    type: NotificationType.SALARY_PAID,
+    group: 'hr_payroll',
+    labelAr: 'تم صرف راتبك',
+    descriptionAr: 'يُبلَّغ الموظف في «بوابة الموظف» بالمبلغ المصروف له عند صرف الرواتب',
+    permissions: [],
+    employeeAudience: true,
+    staffAudience: false,
+    defaults: { enabled: false, notifyPermissionHolders: false, notifyEmployee: true, branchScoped: true },
+  },
+  // ── HR: custody ──
+  staffEvent(NotificationType.CUSTODY_POSTED, 'hr_custody', 'صرف عهدة', 'عند ترحيل عهدة لموظف — المبلغ والغرض', ['custody.post']),
+  staffEvent(NotificationType.CUSTODY_SETTLED, 'hr_custody', 'تسوية عهدة', 'عند تسوية عهدة (رد نقدية أو مصروفات) — المتبقي عليها', ['custody.post']),
+  // ── HR: attendance ──
+  staffEvent(NotificationType.ATTENDANCE_PUNCH_REJECTED, 'hr_attendance', 'رفض بصمة من البوابة', 'عندما تُرفض بصمة حضور/انصراف لأن الموظف خارج نطاق الفرع أو دقة الموقع ضعيفة', ['attendance.manage']),
+  {
+    type: NotificationType.ATTENDANCE_PUNCH_REVIEWED,
+    group: 'hr_attendance',
+    labelAr: 'مراجعة بصمة الموظف',
+    descriptionAr: 'يُبلَّغ الموظف في «بوابة الموظف» عند اعتماد بصمته المرفوضة أو إلغاء بصمة له',
+    permissions: [],
+    employeeAudience: true,
+    staffAudience: false,
+    defaults: { enabled: false, notifyPermissionHolders: false, notifyEmployee: true, branchScoped: true },
+  },
+  // ── HR: employees ──
+  staffEvent(NotificationType.EMPLOYEE_STATUS_CHANGED, 'hr_employee', 'تغيير حالة موظف', 'عند تغيير حالة الموظف (إجازة، استقالة، إنهاء خدمة، عودة للعمل)', ['employees.edit']),
+
+  // ── treasury ──
+  staffEvent(NotificationType.VOUCHER_RECEIPT_POSTED, 'voucher', 'سند قبض مرحّل', 'عند ترحيل سند قبض — الطرف والمبلغ والخزينة/البنك', ['vouchers.post']),
+  staffEvent(NotificationType.VOUCHER_PAYMENT_POSTED, 'voucher', 'سند صرف مرحّل', 'عند ترحيل سند صرف — الطرف والمبلغ والخزينة/البنك', ['vouchers.post']),
+  staffEvent(NotificationType.VOUCHER_REVERSED, 'voucher', 'عكس سند', 'عند عكس سند قبض أو صرف مرحّل، مع السبب', ['vouchers.reverse']),
+  staffEvent(NotificationType.CUSTOMER_SETTLED, 'customer_balance', 'عميل سدّد رصيده', 'عندما يصبح رصيد العميل صفراً بعد سند قبض', ['vouchers.post']),
+
+  // ── accounting ──
+  staffEvent(NotificationType.JOURNAL_ENTRY_REVERSED, 'journal_entry', 'عكس قيد', 'عند عكس قيد يومية مرحّل، مع السبب', ['journal_entries.reverse']),
+  staffEvent(NotificationType.ACCOUNTING_PERIOD_CLOSED, 'fiscal_period', 'إغلاق فترة محاسبية', 'عند إغلاق فترة محاسبية (شهر)', ['fiscal_years.manage'], ADMIN_ONLY_GLOBAL),
+  staffEvent(NotificationType.ACCOUNTING_PERIOD_REOPENED, 'fiscal_period', 'إعادة فتح فترة محاسبية', 'عند إعادة فتح فترة مغلقة', ['fiscal_years.manage'], ADMIN_ONLY_GLOBAL),
+  staffEvent(NotificationType.FISCAL_YEAR_CLOSED, 'fiscal_period', 'إقفال سنة مالية', 'عند إقفال السنة المالية', ['fiscal_years.manage'], ADMIN_ONLY_GLOBAL),
+  staffEvent(NotificationType.FISCAL_YEAR_REOPENED, 'fiscal_period', 'إعادة فتح سنة مالية', 'عند إعادة فتح سنة مالية مقفلة', ['fiscal_years.manage'], ADMIN_ONLY_GLOBAL),
+
+  // ── security ──
+  staffEvent(NotificationType.USER_CREATED, 'users', 'مستخدم جديد', 'عند إضافة مستخدم للنظام', ['users.create'], ADMIN_ONLY_GLOBAL),
+  staffEvent(NotificationType.USER_LOCK_CHANGED, 'users', 'قفل / إلغاء قفل مستخدم', 'عند قفل حساب مستخدم أو إلغاء قفله', ['users.edit'], ADMIN_ONLY_GLOBAL),
+  staffEvent(NotificationType.USER_ACTIVE_CHANGED, 'users', 'تفعيل / تعطيل مستخدم', 'عند تعطيل مستخدم أو إعادة تفعيله', ['users.edit'], ADMIN_ONLY_GLOBAL),
+  staffEvent(NotificationType.USER_PASSWORD_RESET, 'users', 'إعادة تعيين كلمة مرور', 'عندما يعيد مدير تعيين كلمة مرور مستخدم', ['users.edit'], ADMIN_ONLY_GLOBAL),
+  staffEvent(NotificationType.ROLE_PERMISSIONS_CHANGED, 'roles', 'تعديل صلاحيات دور', 'عند تعديل صلاحيات دور — يؤثر على كل مستخدمي الدور', ['roles.edit'], ADMIN_ONLY_GLOBAL),
 
   // ── stock level ──
   staffEvent(NotificationType.STOCK_REORDER, 'stock_level', 'وصول منتج لحد إعادة الطلب', 'بعد بيع أو تسليم أو مرتجع مشتريات أو تحويل أو تسوية يجعل رصيد المنتج في المخزن عند حد إعادة الطلب أو أقل (مرة يومياً لكل منتج ومخزن)', ['stock.view']),

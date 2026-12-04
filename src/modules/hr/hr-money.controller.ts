@@ -19,6 +19,7 @@ import {
   RepayAdvanceDto,
   SettleCustodyDto,
 } from './dto/advance.dto';
+import { PayrollNotifications } from '../notification/producers/payroll.notifications';
 
 /** Employee advances (سلف), custody (عُهد), employee statement and balances. */
 @ApiTags('HR')
@@ -29,6 +30,7 @@ export class HrMoneyController {
     private readonly advances: AdvanceService,
     private readonly custody: CustodyService,
     private readonly statements: EmployeeStatementService,
+    private readonly notify: PayrollNotifications,
   ) {}
 
   // ── advances ──
@@ -186,7 +188,7 @@ export class HrMoneyController {
   @RequirePermissions('custody.post')
   @ResponseMessage('تم صرف العهدة')
   postCustody(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: string[] | null) {
-    return this.custody.post(id, u?.userId, scope);
+    return this.custody.post(id, u?.userId, scope).then((r) => (this.notify.custody(id, 'posted', u?.userId), r));
   }
 
   @Post('hr/custodies/:id/reverse')
@@ -200,7 +202,7 @@ export class HrMoneyController {
   @RequirePermissions('custody.post')
   @ResponseMessage('تم تسجيل التسوية')
   settleCustody(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SettleCustodyDto, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: string[] | null) {
-    return this.custody.settle(id, dto, u?.userId, scope);
+    return this.custody.settle(id, dto, u?.userId, scope).then((r) => (this.notify.custody(id, 'settled', u?.userId), r));
   }
 
   @Post('hr/custodies/:id/settlements/:settlementId/reverse')

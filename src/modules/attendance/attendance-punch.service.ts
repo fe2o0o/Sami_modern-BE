@@ -7,6 +7,7 @@ import { AttendanceCalcService } from './attendance-calc.service';
 import { PunchSource, PunchStatus, PunchType } from './attendance.enum';
 import { cairoParts, distanceMeters } from './attendance-time.util';
 import { EmployeeAppPunchDto } from './dto/employee-app.dto';
+import { PayrollNotifications } from '../notification/producers/payroll.notifications';
 
 /** GPS readings less accurate than this are refused (metres) — env ATTENDANCE_MAX_ACCURACY_M. */
 export const maxAccuracyM = (): number => Number(process.env.ATTENDANCE_MAX_ACCURACY_M) || 100;
@@ -26,6 +27,7 @@ export class AttendancePunchService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly calc: AttendanceCalcService,
+    private readonly notify: PayrollNotifications,
   ) {}
 
   /** Branches the employee may check in at: their own, or every branch when they serve all. Only located ones. */
@@ -95,6 +97,7 @@ export class AttendancePunchService {
           distanceM: near ? Math.round(near.d) : null,
         }),
       );
+      this.notify.punchRejected(employee.id, punchType, reason, near?.b.id ?? null);
       throw new BadRequestException(reason);
     };
 

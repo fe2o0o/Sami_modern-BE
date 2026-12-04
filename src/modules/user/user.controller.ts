@@ -19,19 +19,23 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
+import { SecurityNotifications } from '../notification/producers/security.notifications';
 
 @ApiTags('Users')
 @ApiBearerAuth('access-token')
 @Controller('users')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(
+    private readonly userService: UserService,
+    private readonly notify: SecurityNotifications,
+  ) {}
 
   @Post()
   @RequirePermissions('users.create')
   @ResponseMessage('تم إنشاء المستخدم بنجاح')
   @ApiOperation({ summary: 'إضافة مستخدم' })
   create(@Body() dto: CreateUserDto, @CurrentUser('userId') actorId: string) {
-    return this.userService.create(dto, actorId);
+    return this.userService.create(dto, actorId).then((r) => (this.notify.userEvent(r.id, 'created', actorId), r));
   }
 
   @Get()
@@ -80,22 +84,22 @@ export class UserController {
     @Body() dto: ResetPasswordDto,
     @CurrentUser('userId') actorId: string,
   ) {
-    return this.userService.resetPassword(id, dto, actorId);
+    return this.userService.resetPassword(id, dto, actorId).then((r) => (this.notify.userEvent(id, 'password', actorId), r));
   }
 
   @Patch(':id/toggle-lock')
   @RequirePermissions('users.edit')
   @ResponseMessage('تم تحديث حالة القفل')
   @ApiOperation({ summary: 'قفل / إلغاء قفل المستخدم' })
-  toggleLock(@Param('id', ParseUUIDPipe) id: string) {
-    return this.userService.toggleLock(id);
+  toggleLock(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('userId') actorId: string) {
+    return this.userService.toggleLock(id).then((r) => (this.notify.userEvent(id, 'lock', actorId), r));
   }
 
   @Patch(':id/toggle-active')
   @RequirePermissions('users.edit')
   @ResponseMessage('تم تحديث حالة التفعيل')
   @ApiOperation({ summary: 'تفعيل / تعطيل المستخدم' })
-  toggleActive(@Param('id', ParseUUIDPipe) id: string) {
-    return this.userService.toggleActive(id);
+  toggleActive(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('userId') actorId: string) {
+    return this.userService.toggleActive(id).then((r) => (this.notify.userEvent(id, 'active', actorId), r));
   }
 }

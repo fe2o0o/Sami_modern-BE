@@ -6,7 +6,7 @@ import {
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, FindOptionsWhere, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
+import { DataSource, FindOptionsWhere, In, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import { paginate } from '../../common/utils/pagination.util';
 import {
   ALL_BRANCHES_PERMISSION,
@@ -17,6 +17,8 @@ import { NotificationSeverity, NotificationType } from './notification.enum';
 import { NotificationQueryDto } from './dto/notification-query.dto';
 import { notificationEventDef } from './notification.catalog';
 import { NotificationRuleService } from './notification-rule.service';
+import { WebPushService } from './web-push.service';
+import { randomUUID } from 'crypto';
 
 /** What to deliver — the recipients are chosen by the notify* method. */
 export interface NotificationPayload {
@@ -98,6 +100,7 @@ export class NotificationService
     private readonly repo: Repository<Notification>,
     private readonly dataSource: DataSource,
     private readonly rules: NotificationRuleService,
+    private readonly push: WebPushService,
   ) {}
 
   // ── events (rule-driven) ─────────────────────────────
@@ -127,21 +130,75 @@ export class NotificationService
     }
   }
 
+  /**
+   * A daily digest computed per branch. Users who see every branch get the
+   * `combined` text once; branch-limited users get one text per branch they
+   * see (only branches with something to report). Rule-driven, never throws.
+   * `dedupeKey` (e.g. `daily.summary:2026-12-04`) keeps a re-run from repeating it.
+   */
+  async emitDigest(
+    type: string,
+    digest: { combined: NotificationContent | null; perBranch: Map<string, NotificationContent>; dedupeKey: string },
+  ): Promise<number> {
+    try {
+      const rule = await this.rules.effective(type);
+      if (!rule.enabled) return 0;
+      const users = await this.rules.staffRecipients(type, rule, null);
+      if (!users.length) return 0;
+      if (!rule.branchScoped) {
+        return digest.combined ? this.notifyUsers(users, { ...digest.combined, type, dedupeKey: digest.dedupeKey }) : 0;
+      }
+      const access = await this.rules.branchAccess(users);
+      let sent = 0;
+      const everyBranch = users.filter((u) => access.get(u)?.all);
+      if (digest.combined && everyBranch.length) sent += await this.notifyUsers(everyBranch, { ...digest.combined, type, dedupeKey: digest.dedupeKey });
+      for (const [branchId, content] of digest.perBranch) {
+        const who = users.filter((u) => !access.get(u)?.all && access.get(u)?.branches.includes(branchId));
+        if (who.length) sent += await this.notifyUsers(who, { ...content, type, branchId, dedupeKey: `${digest.dedupeKey}:${branchId}` });
+      }
+      return sent;
+    } catch (err) {
+      this.logger.error(`emitDigest failed (${type}): ${(err as Error).message}`);
+      return 0;
+    }
+  }
+
   /** Deliver to one employee's portal inbox. */
   async notifyEmployee(employeeId: string, payload: NotificationPayload): Promise<number> {
     try {
+      const id = randomUUID();
       const res = await this.repo
         .createQueryBuilder()
         .insert()
         .into(Notification)
-        .values({ ...this.row(payload), userId: null, employeeId })
+        .values({ ...this.row(payload), id, userId: null, employeeId })
         .orIgnore()
         .execute();
-      return (res.raw as { affectedRows?: number })?.affectedRows ?? 1;
+      const n = (res.raw as { affectedRows?: number })?.affectedRows ?? 1;
+      if (n > 0) this.pushOut(payload, [{ id, employeeId }]);
+      return n;
     } catch (err) {
       this.logger.error(`notifyEmployee failed (${payload.type}): ${(err as Error).message}`);
       return 0;
     }
+  }
+
+  private async existing<T extends { id: string }>(rows: T[]): Promise<T[]> {
+    const found = new Set((await this.repo.find({ select: { id: true }, where: { id: In(rows.map((r) => r.id)) } })).map((r) => r.id));
+    return rows.filter((r) => found.has(r.id));
+  }
+
+  /** Web Push copy of freshly written rows (closed tabs / portal app). */
+  private pushOut(payload: NotificationPayload, rows: { id: string; userId?: string; employeeId?: string }[]): void {
+    const byOwner = new Map(rows.map((r) => [r.userId ?? `e:${r.employeeId}`, r.id]));
+    this.push.deliver(
+      { userIds: rows.flatMap((r) => (r.userId ? [r.userId] : [])), employeeIds: rows.flatMap((r) => (r.employeeId ? [r.employeeId] : [])) },
+      (owner) => {
+        const id = byOwner.get(owner.userId ?? `e:${owner.employeeId}`);
+        if (!id) return null;
+        return { id, type: String(payload.type), title: payload.title, body: payload.body, params: payload.params, link: payload.link, severity: payload.severity };
+      },
+    );
   }
 
   private row(payload: NotificationPayload) {
@@ -170,7 +227,7 @@ export class NotificationService
     try {
       const ids = [...new Set(userIds.filter((x): x is string => !!x))];
       if (!ids.length) return 0;
-      const rows = ids.map((userId) => ({ ...this.row(payload), userId, employeeId: null }));
+      const rows = ids.map((userId) => ({ ...this.row(payload), id: randomUUID(), userId, employeeId: null }));
       // orIgnore → a repeated dedupeKey for the same user is silently skipped.
       const res = await this.repo
         .createQueryBuilder()
@@ -179,9 +236,11 @@ export class NotificationService
         .values(rows)
         .orIgnore()
         .execute();
-      return (
-        (res.raw as { affectedRows?: number })?.affectedRows ?? rows.length
-      );
+      const written = (res.raw as { affectedRows?: number })?.affectedRows ?? rows.length;
+      // a repeated dedupeKey was skipped → push only the rows that were written
+      const kept = written === rows.length ? rows : await this.existing(rows);
+      if (kept.length) this.pushOut(payload, kept.map((r) => ({ id: r.id, userId: r.userId })));
+      return written;
     } catch (err) {
       this.logger.error(
         `notifyUsers failed (${payload.type}): ${(err as Error).message}`,

@@ -19,12 +19,16 @@ import { ResponseMessage } from '../../common/decorators/response-message.decora
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
+import { FinanceNotifications } from '../notification/producers/finance.notifications';
 
 @ApiTags('Journal Entries')
 @ApiBearerAuth('access-token')
 @Controller('journal-entries')
 export class JournalEntryController {
-  constructor(private readonly service: JournalEntryService) {}
+  constructor(
+    private readonly service: JournalEntryService,
+    private readonly notify: FinanceNotifications,
+  ) {}
 
   @Get()
   @RequirePermissions('journal_entries.view')
@@ -106,7 +110,7 @@ export class JournalEntryController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.service.reverse(id, dto, actorId, branchScope);
+    return this.service.reverse(id, dto, actorId, branchScope).then((r) => (this.notify.journalReversed(id, actorId), r));
   }
 
   @Post(':id/copy')

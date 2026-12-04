@@ -21,6 +21,7 @@ import {
   UpdateShiftDto,
   VoidPunchDto,
 } from './dto/attendance.dto';
+import { PayrollNotifications } from '../notification/producers/payroll.notifications';
 
 type Scope = string[] | null;
 
@@ -29,7 +30,10 @@ type Scope = string[] | null;
 @ApiBearerAuth('access-token')
 @Controller('hr/attendance')
 export class AttendanceController {
-  constructor(private readonly svc: AttendanceService) {}
+  constructor(
+    private readonly svc: AttendanceService,
+    private readonly notify: PayrollNotifications,
+  ) {}
 
   @Get('settings')
   @RequirePermissions('attendance.view')
@@ -145,14 +149,14 @@ export class AttendanceController {
   @RequirePermissions('attendance.manage')
   @ResponseMessage('تم إلغاء البصمة')
   voidPunch(@Param('id', ParseUUIDPipe) id: string, @Body() dto: VoidPunchDto, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: Scope) {
-    return this.svc.voidPunch(id, dto, u?.userId, scope);
+    return this.svc.voidPunch(id, dto, u?.userId, scope).then((r) => (this.notify.punchReviewed(id, 'voided', u?.userId), r));
   }
 
   @Post('punches/:id/approve')
   @RequirePermissions('attendance.manage')
   @ResponseMessage('تم اعتماد البصمة')
   approvePunch(@Param('id', ParseUUIDPipe) id: string, @Body() dto: VoidPunchDto, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: Scope) {
-    return this.svc.approvePunch(id, dto, u?.userId, scope);
+    return this.svc.approvePunch(id, dto, u?.userId, scope).then((r) => (this.notify.punchReviewed(id, 'approved', u?.userId), r));
   }
 
   // ── reports ──

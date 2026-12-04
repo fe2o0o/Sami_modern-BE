@@ -61,6 +61,46 @@ export enum NotificationType {
   MANUFACTURING_STAGES_DONE = 'manufacturing_stage.all_done',
   MANUFACTURING_WAGE_RECORDED = 'manufacturing_wage.recorded',
 
+  // ── Daily (scheduled) ──
+  DAILY_SUMMARY = 'daily.summary',
+  DAILY_DELIVERIES = 'daily.deliveries',
+  DAILY_MANUFACTURING_LATE = 'daily.manufacturing_late',
+  DAILY_DOCUMENTS = 'daily.documents',
+  DAILY_STALE_DRAFTS = 'daily.stale_drafts',
+  DAILY_ATTENDANCE_INCOMPLETE = 'daily.attendance_incomplete',
+  DAILY_OVERDUE_CUSTOMERS = 'daily.overdue_customers',
+
+  // ── Treasury ──
+  VOUCHER_RECEIPT_POSTED = 'voucher.receipt_posted',
+  VOUCHER_PAYMENT_POSTED = 'voucher.payment_posted',
+  VOUCHER_REVERSED = 'voucher.reversed',
+  CUSTOMER_SETTLED = 'customer.settled',
+
+  // ── Accounting ──
+  JOURNAL_ENTRY_REVERSED = 'journal_entry.reversed',
+  ACCOUNTING_PERIOD_CLOSED = 'accounting_period.closed',
+  ACCOUNTING_PERIOD_REOPENED = 'accounting_period.reopened',
+  FISCAL_YEAR_CLOSED = 'fiscal_year.closed',
+  FISCAL_YEAR_REOPENED = 'fiscal_year.reopened',
+
+  // ── HR: payroll, custody, attendance, employee status ──
+  PAYROLL_APPROVED = 'payroll.approved',
+  PAYROLL_PAID = 'payroll.paid',
+  PAYROLL_REVERSED = 'payroll.reversed',
+  SALARY_PAID = 'salary.paid',
+  CUSTODY_POSTED = 'custody.posted',
+  CUSTODY_SETTLED = 'custody.settled',
+  ATTENDANCE_PUNCH_REJECTED = 'attendance.punch_rejected',
+  ATTENDANCE_PUNCH_REVIEWED = 'attendance.punch_reviewed',
+  EMPLOYEE_STATUS_CHANGED = 'employee.status_changed',
+
+  // ── Security ──
+  USER_CREATED = 'user.created',
+  USER_LOCK_CHANGED = 'user.lock_changed',
+  USER_ACTIVE_CHANGED = 'user.active_changed',
+  USER_PASSWORD_RESET = 'user.password_reset',
+  ROLE_PERMISSIONS_CHANGED = 'role.permissions_changed',
+
   // ── Inventory ──
   STOCK_TRANSFER_POSTED = 'stock_transfer.posted',
   STOCK_TRANSFER_REVERSED = 'stock_transfer.reversed',

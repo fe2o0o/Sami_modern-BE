@@ -23,6 +23,7 @@ import type { StoredFile, UploadedHrFile } from './employee-hr.service';
 import { SalaryService } from './salary.service';
 import { ChangeEmployeeStatusDto, UploadEmployeeDocumentDto } from './dto/employee-hr.dto';
 import { CreateSalaryPackageDto } from './dto/salary.dto';
+import { PayrollNotifications } from '../notification/producers/payroll.notifications';
 
 /** Stream a private file inline (preview in the browser) with a UTF-8 file name. */
 function sendStored(res: Response, file: StoredFile): void {
@@ -40,6 +41,7 @@ export class EmployeeHrController {
   constructor(
     private readonly hr: EmployeeHrService,
     private readonly salary: SalaryService,
+    private readonly notify: PayrollNotifications,
   ) {}
 
   // ── status ──
@@ -48,7 +50,7 @@ export class EmployeeHrController {
   @ResponseMessage('تم تغيير حالة الموظف')
   @ApiOperation({ summary: 'تغيير حالة الموظف (نشط / إجازة / مستقيل / منتهي خدمته) بتاريخ وسبب' })
   changeStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangeEmployeeStatusDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.hr.changeStatus(id, dto, user?.userId);
+    return this.hr.changeStatus(id, dto, user?.userId).then((r) => (this.notify.employeeStatus(id, user?.userId), r));
   }
 
   @Get('status-history')

@@ -17,12 +17,16 @@ import { QueryRoleDto } from './dto/query-role.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
+import { SecurityNotifications } from '../notification/producers/security.notifications';
 
 @ApiTags('Roles')
 @ApiBearerAuth('access-token')
 @Controller('roles')
 export class RoleController {
-  constructor(private readonly service: RoleService) {}
+  constructor(
+    private readonly service: RoleService,
+    private readonly notify: SecurityNotifications,
+  ) {}
 
   @Get()
   @RequirePermissions('roles.view')
@@ -55,7 +59,7 @@ export class RoleController {
     @Body() dto: UpdateRoleDto,
     @CurrentUser('userId') actorId: string,
   ) {
-    return this.service.update(id, dto, actorId);
+    return this.service.update(id, dto, actorId).then((r) => (dto.permissions !== undefined && this.notify.rolePermissionsChanged(id, actorId), r));
   }
 
   @Delete(':id')

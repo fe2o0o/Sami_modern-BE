@@ -1,6 +1,10 @@
 import {
+  Body,
   Controller,
   Delete,
+  Headers,
+  HttpCode,
+  Post,
   Get,
   Param,
   ParseUUIDPipe,
@@ -12,6 +16,8 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { NotificationService } from './notification.service';
 import { NotificationQueryDto } from './dto/notification-query.dto';
 import { NotificationPollDto } from './dto/notification-poll.dto';
+import { WebPushService } from './web-push.service';
+import { PushEndpointDto, PushMuteDto, PushSubscribeDto } from './dto/push.dto';
 
 /**
  * The signed-in user's own inbox. No permission keys — every authenticated
@@ -21,7 +27,39 @@ import { NotificationPollDto } from './dto/notification-poll.dto';
 @ApiBearerAuth('access-token')
 @Controller('notifications')
 export class NotificationController {
-  constructor(private readonly service: NotificationService) {}
+  constructor(
+    private readonly service: NotificationService,
+    private readonly push: WebPushService,
+  ) {}
+
+  // ── Web Push (this browser) ──
+
+  @Get('push/key')
+  @ApiOperation({ summary: 'المفتاح العام لتنبيهات الجهاز (VAPID)' })
+  async pushKey() {
+    return { publicKey: await this.push.publicKey() };
+  }
+
+  @Post('push/subscribe')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'تفعيل تنبيهات الجهاز لهذا المتصفح' })
+  pushSubscribe(@CurrentUser('userId') userId: string, @Body() dto: PushSubscribeDto, @Headers('user-agent') ua?: string) {
+    return this.push.subscribe({ userId }, { ...dto, userAgent: ua ?? null });
+  }
+
+  @Post('push/unsubscribe')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'إيقاف تنبيهات الجهاز لهذا المتصفح' })
+  pushUnsubscribe(@CurrentUser('userId') userId: string, @Body() dto: PushEndpointDto) {
+    return this.push.unsubscribe({ userId }, dto.endpoint);
+  }
+
+  @Post('push/mute')
+  @HttpCode(200)
+  @ApiOperation({ summary: '«لا تزعجني» على هذا المتصفح' })
+  pushMute(@CurrentUser('userId') userId: string, @Body() dto: PushMuteDto) {
+    return this.push.mute({ userId }, dto.endpoint, dto.until ? new Date(dto.until) : null);
+  }
 
   @Get()
   @ApiOperation({ summary: 'إشعاراتي' })

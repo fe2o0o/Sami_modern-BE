@@ -157,6 +157,25 @@ export class NotificationRuleService {
     return rows;
   }
 
+  /** For each user: sees every branch (super-admin / all_branches.view), else their branches. */
+  async branchAccess(userIds: string[]): Promise<Map<string, { all: boolean; branches: string[] }>> {
+    const out = new Map<string, { all: boolean; branches: string[] }>();
+    if (!userIds.length) return out;
+    const rows: { id: string; all: number | string }[] = await this.dataSource.query(
+      `SELECT u.id,
+              (r.code = ? OR EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = u.role_id AND rp.permission_key = ?)) AS \`all\`
+         FROM users u INNER JOIN roles r ON r.id = u.role_id WHERE u.id IN (?)`,
+      [SUPER_ADMIN_ROLE_CODE, ALL_BRANCHES_PERMISSION, userIds],
+    );
+    const ub: { userId: string; branchId: string }[] = await this.dataSource.query(
+      'SELECT user_id AS userId, branch_id AS branchId FROM user_branches WHERE user_id IN (?)',
+      [userIds],
+    );
+    for (const r of rows) out.set(r.id, { all: Number(r.all) === 1, branches: [] });
+    for (const b of ub) out.get(b.userId)?.branches.push(b.branchId);
+    return out;
+  }
+
   // ── admin API ────────────────────────────────────────
 
   /** Every configurable event (grouped) with the rule in force + pick-lists. */

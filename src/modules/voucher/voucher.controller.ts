@@ -20,6 +20,7 @@ import { ResponseMessage } from '../../common/decorators/response-message.decora
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
+import { FinanceNotifications } from '../notification/producers/finance.notifications';
 
 @ApiTags('Vouchers')
 @ApiBearerAuth('access-token')
@@ -28,6 +29,7 @@ export class VoucherController {
   constructor(
     private readonly service: VoucherService,
     private readonly posting: VoucherPostingService,
+    private readonly notify: FinanceNotifications,
   ) {}
 
   @Get('summary')
@@ -97,7 +99,7 @@ export class VoucherController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.post(id, actorId, branchScope);
+    return this.posting.post(id, actorId, branchScope).then((r) => (this.notify.voucherPosted(id, actorId), r));
   }
 
   @Post(':id/reverse')
@@ -110,6 +112,6 @@ export class VoucherController {
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
   ) {
-    return this.posting.reverse(id, dto, actorId, branchScope);
+    return this.posting.reverse(id, dto, actorId, branchScope).then((r) => (this.notify.voucherReversed(id, actorId), r));
   }
 }

@@ -8,13 +8,17 @@ import type { AuthenticatedUser } from '../auth/interfaces/jwt-payload.interface
 import { PayrollService } from './payroll.service';
 import { CreatePayrollRunDto, PayPayrollDto, PayrollQueryDto, UpdatePayrollLineDto } from './dto/payroll.dto';
 import { HrReasonDto } from './dto/advance.dto';
+import { PayrollNotifications } from '../notification/producers/payroll.notifications';
 
 /** Monthly payroll (مسير الرواتب) — one run per branch per month. */
 @ApiTags('HR')
 @ApiBearerAuth('access-token')
 @Controller('hr/payroll')
 export class PayrollController {
-  constructor(private readonly payroll: PayrollService) {}
+  constructor(
+    private readonly payroll: PayrollService,
+    private readonly notify: PayrollNotifications,
+  ) {}
 
   @Get()
   @RequirePermissions('payroll.view')
@@ -80,21 +84,21 @@ export class PayrollController {
   @RequirePermissions('payroll.approve')
   @ResponseMessage('تم اعتماد المسير وترحيل قيد الرواتب')
   approve(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: string[] | null) {
-    return this.payroll.approve(id, u?.userId, scope);
+    return this.payroll.approve(id, u?.userId, scope).then((r) => (this.notify.payroll(id, 'approved', u?.userId), r));
   }
 
   @Post(':id/reverse')
   @RequirePermissions('payroll.reverse')
   @ResponseMessage('تم عكس المسير')
   reverse(@Param('id', ParseUUIDPipe) id: string, @Body() dto: HrReasonDto, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: string[] | null) {
-    return this.payroll.reverse(id, dto, u?.userId, scope);
+    return this.payroll.reverse(id, dto, u?.userId, scope).then((r) => (this.notify.payroll(id, 'reversed', u?.userId), r));
   }
 
   @Post(':id/pay')
   @RequirePermissions('payroll.pay')
   @ResponseMessage('تم صرف الرواتب')
   pay(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PayPayrollDto, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: string[] | null) {
-    return this.payroll.pay(id, dto, u?.userId, scope);
+    return this.payroll.pay(id, dto, u?.userId, scope).then((r) => (this.notify.payrollPaid(id, u?.userId), r));
   }
 
   @Post(':id/payments/:paymentId/reverse')

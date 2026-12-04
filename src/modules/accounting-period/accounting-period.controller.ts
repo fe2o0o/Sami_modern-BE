@@ -14,12 +14,16 @@ import { UpdateAccountingPeriodDto } from './dto/update-accounting-period.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
+import { FinanceNotifications } from '../notification/producers/finance.notifications';
 
 @ApiTags('Accounting Periods')
 @ApiBearerAuth('access-token')
 @Controller('accounting-periods')
 export class AccountingPeriodController {
-  constructor(private readonly periodService: AccountingPeriodService) {}
+  constructor(
+    private readonly periodService: AccountingPeriodService,
+    private readonly notify: FinanceNotifications,
+  ) {}
 
   @Get()
   @RequirePermissions('fiscal_years.view')
@@ -56,7 +60,7 @@ export class AccountingPeriodController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('userId') actorId: string,
   ) {
-    return this.periodService.close(id, actorId);
+    return this.periodService.close(id, actorId).then((r) => (this.notify.periodChanged(id, 'closed', actorId), r));
   }
 
   @Post(':id/reopen')
@@ -67,6 +71,6 @@ export class AccountingPeriodController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('userId') actorId: string,
   ) {
-    return this.periodService.reopen(id, actorId);
+    return this.periodService.reopen(id, actorId).then((r) => (this.notify.periodChanged(id, 'reopened', actorId), r));
   }
 }
