@@ -42,6 +42,7 @@ import { UnitModule } from './modules/unit/unit.module';
 import { BrandModule } from './modules/brand/brand.module';
 import { ProductCategoryModule } from './modules/product-category/product-category.module';
 import { ProductModule } from './modules/product/product.module';
+import { Product360Module } from './modules/product-360/product-360.module';
 import { CustomerModule } from './modules/customer/customer.module';
 import { SupplierModule } from './modules/supplier/supplier.module';
 import { StockModule } from './modules/stock/stock.module';
@@ -97,6 +98,7 @@ import { NotificationModule } from './modules/notification/notification.module';
     BrandModule,
     ProductCategoryModule,
     ProductModule,
+    Product360Module,
     CustomerModule,
     SupplierModule,
     StockModule,

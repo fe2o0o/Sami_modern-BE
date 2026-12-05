@@ -80,6 +80,7 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
     labelAr: 'البيانات الأساسية',
     modules: [
       { module: 'products', labelAr: 'المنتجات', actions: CRUD },
+      { module: 'product_360', labelAr: 'نظرة 360° على المنتج', actions: [A.VIEW] },
       { module: 'customers', labelAr: 'العملاء', actions: CRUD },
       { module: 'suppliers', labelAr: 'الموردون', actions: CRUD },
       { module: 'product_catalog', labelAr: 'الوحدات والعلامات والفئات', actions: [A.VIEW, A.MANAGE] },

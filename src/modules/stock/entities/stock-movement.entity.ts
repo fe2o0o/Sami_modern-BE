@@ -1,4 +1,4 @@
-import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../../../shared/entities/base.entity';
 import { numericTransformer } from '../../../shared/transformers/numeric.transformer';
 import { Product } from '../../product/entities/product.entity';
@@ -11,6 +11,8 @@ import { StockDirection, StockMovementType } from '../enums/stock.enum';
  * document that caused it (e.g. 'opening_balance').
  */
 @Entity('stock_movements')
+@Index('IDX_stock_movements_product_date', ['productId', 'movementDate'])
+@Index('IDX_stock_movements_source', ['sourceType', 'sourceId'])
 export class StockMovement extends BaseEntity {
   @ManyToOne(() => Warehouse, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'warehouse_id' })
