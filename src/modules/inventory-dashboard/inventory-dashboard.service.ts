@@ -39,10 +39,10 @@ import {
   statusSql,
 } from './inventory-dashboard-sql';
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 /** One product in one warehouse as of a date: quantity (regular + made-to-order) and value. */
-interface Position {
+export interface Position {
   productId: string;
   warehouseId: string;
   qty: number;
@@ -57,7 +57,7 @@ interface Position {
   branch: string | null;
 }
 
-interface UnitName {
+export interface UnitName {
   id: string | null;
   name: string | null;
   nameEn: string | null;
@@ -293,7 +293,7 @@ export class InventoryDashboardService {
   // =========================================================
   // BUILDING BLOCKS
   // =========================================================
-  private async filter(q: InventoryDashboardQueryDto): Promise<InventoryFilter> {
+  async filter(q: InventoryDashboardQueryDto): Promise<InventoryFilter> {
     return {
       branchId: q.branchId,
       warehouseId: q.warehouseId,
@@ -307,7 +307,7 @@ export class InventoryDashboardService {
    * Every product × warehouse in scope as of `asOf`. Today → the live balances
    * (the authoritative figure); a past date → rebuilt from the ledger.
    */
-  private async positions(asOf: string, f: InventoryFilter, scope: BranchScope): Promise<Position[]> {
+  async positions(asOf: string, f: InventoryFilter, scope: BranchScope): Promise<Position[]> {
     const s = scopeWhere(f, scope);
     const live = asOf >= businessToday();
     const agg = live
@@ -496,17 +496,17 @@ export class InventoryDashboardService {
     };
   }
 
-  private async units(): Promise<Map<string, UnitName>> {
+  async units(): Promise<Map<string, UnitName>> {
     const rows = (await this.dataSource.query(`SELECT id, name, name_en nameEn FROM units`)) as Row[];
     return new Map(rows.map((r) => [r.id as string, { id: r.id as string, name: r.name as string, nameEn: (r.nameEn as string | null) ?? null }]));
   }
 
-  private unitOut(u: UnitName) {
+  unitOut(u: UnitName) {
     return { unitId: u.id, unit: u.name, unitEn: u.nameEn };
   }
 
   /** Value of the positions grouped by a key, largest first, with each group's share of `total`. */
-  private group<T extends object>(ps: Position[], key: (p: Position) => string, head: (p: Position) => T, total: number) {
+  group<T extends object>(ps: Position[], key: (p: Position) => string, head: (p: Position) => T, total: number) {
     const m = new Map<string, { head: T; value: number; qtyProducts: Set<string> }>();
     for (const p of ps) {
       const k = key(p);

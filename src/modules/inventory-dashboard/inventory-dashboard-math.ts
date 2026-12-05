@@ -117,3 +117,77 @@ export function turnover(cogs: number, averageValue: number, days: number): { tu
 export function share(value: number, total: number): number | null {
   return Math.abs(total) >= EPS ? round2((value / total) * 100) : null;
 }
+
+/** Days of history behind consumption rates (reorder estimates, coverage). */
+export const USAGE_WINDOW_DAYS = 90;
+/** Days of consumption added to the reorder point when no maximum is set (decision 4). */
+export const REORDER_COVER_DAYS = 30;
+
+export type AbcClass = 'A' | 'B' | 'C';
+
+/**
+ * ABC (Pareto) classes by value: largest first, A while the cumulative share
+ * before the item is under 80%, B under 95%, C for the rest — so the item that
+ * crosses a line still belongs to the class it started in. Zero or negative
+ * values are always C. Returns the class and cumulative share (%) per id.
+ */
+export function abcClasses(rows: { id: string; value: number }[]): Map<string, { cls: AbcClass; cumulative: number | null }> {
+  const out = new Map<string, { cls: AbcClass; cumulative: number | null }>();
+  const positive = rows.filter((r) => r.value > EPS).sort((a, b) => b.value - a.value);
+  const total = positive.reduce((s, r) => s + r.value, 0);
+  let before = 0;
+  for (const r of positive) {
+    const startShare = total > 0 ? (before / total) * 100 : 100;
+    before += r.value;
+    out.set(r.id, { cls: startShare < 80 ? 'A' : startShare < 95 ? 'B' : 'C', cumulative: total > 0 ? round2((before / total) * 100) : null });
+  }
+  for (const r of rows) if (!out.has(r.id)) out.set(r.id, { cls: 'C', cumulative: null });
+  return out;
+}
+
+export const AGING_BUCKETS = ['d0_30', 'd31_90', 'd91_180', 'd181_365', 'd365_plus', 'unknown'] as const;
+export type AgingBucket = (typeof AGING_BUCKETS)[number];
+
+/** Aging bucket of stock by days since its clock date (null = no dated movement). */
+export function agingBucket(days: number | null): AgingBucket {
+  if (days == null) return 'unknown';
+  if (days <= 30) return 'd0_30';
+  if (days <= 90) return 'd31_90';
+  if (days <= 180) return 'd91_180';
+  if (days <= 365) return 'd181_365';
+  return 'd365_plus';
+}
+
+/** Days the available stock lasts at a daily usage (null = no usage, or nothing available). */
+export function coverageDays(available: number, dailyUsage: number): number | null {
+  if (dailyUsage <= 1e-9 || available <= QTY_EPS) return null;
+  return Math.round(available / dailyUsage);
+}
+
+export interface ReorderInput {
+  available: number;
+  min: number;
+  reorderPoint: number;
+  max: number;
+  /** Average daily usage over the usage window. */
+  dailyUsage: number;
+}
+
+/**
+ * Suggested reorder quantity (an estimate — FAMRIX stores no reorder quantity
+ * or lead time), decision 4: up to the maximum when one is set; otherwise up
+ * to the reorder point (or minimum) plus 30 days of average usage. Null when
+ * there is nothing to aim at (no thresholds and no usage) or nothing is needed.
+ */
+export function reorderSuggestion(i: ReorderInput): { quantity: number; basis: 'max' | 'reorder_point' } | null {
+  const available = Math.max(0, i.available);
+  if (i.max > QTY_EPS) {
+    const q = round3(i.max - available);
+    return q > QTY_EPS ? { quantity: q, basis: 'max' } : null;
+  }
+  const point = i.reorderPoint > QTY_EPS ? i.reorderPoint : i.min;
+  const target = point + REORDER_COVER_DAYS * Math.max(0, i.dailyUsage);
+  if (target <= QTY_EPS) return null;
+  const q = round3(target - available);
+  return q > QTY_EPS ? { quantity: q, basis: 'reorder_point' } : null;
+}

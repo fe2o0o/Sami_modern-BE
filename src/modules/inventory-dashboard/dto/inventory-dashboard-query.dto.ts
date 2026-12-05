@@ -16,6 +16,15 @@ export type StockStatus = (typeof STOCK_STATUSES)[number];
 export const LOW_STOCK_BASES = ['warehouse', 'company'] as const;
 export type LowStockBasis = (typeof LOW_STOCK_BASES)[number];
 
+/** Business events a stock movement is classified into (EVENT_SQL). */
+export const MOVEMENT_EVENTS = [
+  'opening', 'opening_reversal', 'purchase', 'purchase_reversal', 'purchase_return', 'purchase_return_reversal',
+  'sale', 'sale_reversal', 'sale_return', 'sale_return_reversal', 'mto_reclass',
+  'production_output', 'production_reversal', 'production_consumption', 'production_material_in',
+  'transfer_in', 'transfer_out', 'adjustment_in', 'adjustment_out', 'other',
+] as const;
+export type MovementEvent = (typeof MOVEMENT_EVENTS)[number];
+
 export const STOCK_LEVEL_SORT = [
   'code', 'name', 'category', 'warehouse', 'onHand', 'reserved', 'available', 'avgCost', 'value', 'lastMovement', 'status',
 ] as const;
@@ -88,6 +97,11 @@ export class InventoryDashboardQueryDto extends FinancialCenterQueryDto {
   @IsOptional()
   @IsIn(['asc', 'desc'], { message: 'اتجاه الترتيب غير صحيح' })
   sortOrder?: 'asc' | 'desc';
+
+  @ApiPropertyOptional({ enum: MOVEMENT_EVENTS, description: 'سجل الحركات: نوع الحركة' })
+  @IsOptional()
+  @IsIn(MOVEMENT_EVENTS as unknown as string[], { message: 'نوع الحركة غير صحيح' })
+  event?: MovementEvent;
 
   @ApiPropertyOptional({ enum: STOCK_STATUSES })
   @IsOptional()

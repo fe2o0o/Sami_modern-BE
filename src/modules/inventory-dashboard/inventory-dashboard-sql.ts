@@ -157,3 +157,33 @@ export function statusSql(q: string, r: string, p = 'p'): string {
     WHEN ${p}.max_quantity > 0 AND ${q} > ${p}.max_quantity + 0.0005 THEN 'over'
     ELSE 'ok' END)`;
 }
+
+/**
+ * A movement that is a real inflow / outflow of the scope (not stock moving
+ * inside it): neither a transfer leg whose other warehouse is in scope, nor a
+ * made-to-order reclass pair. `it` = `internalTransfer()`. Needs `TRANSFER_JOINS`.
+ */
+export function flowSql(it: SqlPart): string {
+  return `NOT (${it.sql} OR (m.movement_type = 'manufacturing' AND m.source_type = 'sales_return'))`;
+}
+
+/**
+ * Stock used up — a sales issue or a component consumed by production (the
+ * aging "out" events) — signed: their reversals and returns count back. Drives
+ * usage rates (reorder, coverage). Needs `MOVEMENT_JOINS`.
+ */
+export const USAGE_QTY = `(CASE
+    WHEN m.movement_type IN ('sale','sale_reversal','sale_return') THEN (CASE WHEN m.direction = 'out' THEN m.quantity ELSE -m.quantity END)
+    WHEN m.movement_type = 'manufacturing' AND m.source_type = 'manufacturing' AND (mo.product_id IS NULL OR mo.product_id <> m.product_id)
+      THEN (CASE WHEN m.direction = 'out' THEN m.quantity ELSE -m.quantity END)
+    ELSE 0 END)`;
+
+/**
+ * Raw material consumed by production, as the manufacturing dashboard counts
+ * it: a component issued (out) to an order, less what came back in — but an
+ * in counts only for a material the order actually drew from stock (material
+ * bought straight onto the order and released is not a return). Needs `MOVEMENT_JOINS`.
+ */
+export const CONSUMPTION_ROW = `(m.movement_type = 'manufacturing' AND m.source_type = 'manufacturing' AND mo.id IS NOT NULL AND mo.product_id <> m.product_id
+    AND (m.direction = 'out' OR EXISTS (SELECT 1 FROM stock_movements x
+         WHERE x.source_type = 'manufacturing' AND x.source_id = m.source_id AND x.product_id = m.product_id AND x.direction = 'out')))`;
