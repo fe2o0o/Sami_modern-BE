@@ -215,6 +215,10 @@ export class PayrollPayment extends BaseEntity {
   @Column({ type: 'varchar', length: 36, nullable: true })
   bankAccountId!: string | null;
 
+  /** Paid straight from this chart-of-accounts account (method = account). */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  accountId!: string | null;
+
   @Column({ type: 'decimal', precision: 18, scale: 2, transformer: numericTransformer })
   amount!: number;
 

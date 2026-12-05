@@ -50,6 +50,8 @@ export enum CustodySettlementType {
 export enum HrCashMethod {
   TREASURY = 'treasury',
   BANK = 'bank',
+  /** Straight from a chart-of-accounts account (payroll only — no treasury / bank cashbook row). */
+  ACCOUNT = 'account',
 }
 
 /** A posted employee movement (repayment / settlement) can be reversed. */

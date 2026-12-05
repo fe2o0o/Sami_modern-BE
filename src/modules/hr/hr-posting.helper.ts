@@ -13,11 +13,13 @@ import { JournalEntryService } from '../journal-entry/journal-entry.service';
 import { JournalEntry } from '../journal-entry/entities/journal-entry.entity';
 import { JournalLineInput } from '../journal-entry/journal-entry.rules';
 import { HrCashMethod } from './enums/advance.enum';
+import { ChartOfAccount } from '../chart-of-account/entities/chart-of-account.entity';
 
 export interface HrCashRef {
   method: HrCashMethod;
   treasuryId?: string | null;
   bankAccountId?: string | null;
+  accountId?: string | null;
 }
 
 export interface HrCashLeg {
@@ -61,7 +63,16 @@ export class HrPostingHelper {
     return { settings, advances: settings.employeeAdvancesAccountId, custody: settings.employeeCustodyAccountId };
   }
 
-  async cashLeg(ref: HrCashRef, manager: EntityManager): Promise<HrCashLeg> {
+  /**
+   * The credit side of a payment. `allowAccount` (payroll only) lets the money
+   * come straight from a chart-of-accounts account — e.g. a partner's current
+   * account or another payable — instead of a treasury / bank.
+   */
+  async cashLeg(ref: HrCashRef, manager: EntityManager, opts: { allowAccount?: boolean; excludeAccountIds?: (string | null | undefined)[] } = {}): Promise<HrCashLeg> {
+    if (ref.method === HrCashMethod.ACCOUNT) {
+      if (!opts.allowAccount) throw new BadRequestException('الدفع من حساب متاح في صرف الرواتب فقط — اختر خزينة أو بنك');
+      return this.accountLeg(ref.accountId, manager, opts.excludeAccountIds ?? []);
+    }
     if (ref.method === HrCashMethod.TREASURY) {
       const t = await manager.getRepository(Treasury).findOne({ where: { id: ref.treasuryId ?? '' } });
       if (!t) throw new NotFoundException('الخزينة غير موجودة');
@@ -74,7 +85,28 @@ export class HrPostingHelper {
     return { accountId: b.accountId, branchId: null, label: `${b.bankName} - ${b.accountName}` };
   }
 
-  /** One cashbook row on the treasury / bank (debit = money in). */
+  private async accountLeg(accountId: string | null | undefined, manager: EntityManager, exclude: (string | null | undefined)[]): Promise<HrCashLeg> {
+    if (!accountId) throw new BadRequestException('اختر الحساب');
+    const a = await manager.getRepository(ChartOfAccount).findOne({ where: { id: accountId } });
+    if (!a) throw new NotFoundException('الحساب غير موجود');
+    if (!a.isActive) throw new BadRequestException('الحساب المختار موقوف');
+    if (!a.allowPosting) throw new BadRequestException('اختر حساباً فرعياً يقبل الترحيل (ليس حساباً رئيسياً)');
+    if (a.requiresEmployee) throw new BadRequestException('لا يمكن الصرف من حساب مرتبط بالموظفين (عهد / سلف)');
+    if (exclude.includes(a.id)) throw new BadRequestException('لا يمكن الصرف من حساب الرواتب المستحقة نفسه');
+    const settings = await manager.getRepository(AccountingSetting).findOne({ where: {} });
+    if (a.id === settings?.customerControlAccountId || a.id === settings?.supplierControlAccountId) {
+      throw new BadRequestException('لا يمكن الصرف من حساب العملاء أو الموردين — استخدم سند صرف');
+    }
+    const [treasury, bank] = await Promise.all([
+      manager.getRepository(Treasury).findOne({ where: { accountId: a.id } }),
+      manager.getRepository(BankAccount).findOne({ where: { accountId: a.id } }),
+    ]);
+    if (treasury) throw new BadRequestException(`هذا الحساب مرتبط بالخزينة «${treasury.name}» — اختر طريقة الدفع «خزينة»`);
+    if (bank) throw new BadRequestException(`هذا الحساب مرتبط بالبنك «${bank.bankName}» — اختر طريقة الدفع «بنك»`);
+    return { accountId: a.id, branchId: null, label: `${a.accountCode} - ${a.accountNameAr}` };
+  }
+
+  /** One cashbook row on the treasury / bank (debit = money in). Nothing for a plain account. */
   async recordCash(
     ref: HrCashRef,
     row: {
@@ -102,6 +134,7 @@ export class HrPostingHelper {
       journalEntryId: row.journalEntryId,
       actorId: row.actorId ?? undefined,
     };
+    if (ref.method === HrCashMethod.ACCOUNT) return; // the journal entry is the whole record
     if (ref.method === HrCashMethod.TREASURY) {
       const type = row.reversal ? TreasuryTransactionType.REVERSAL : row.moneyIn ? TreasuryTransactionType.RECEIPT : TreasuryTransactionType.PAYMENT;
       await this.treasuryLedger.record({ treasuryId: ref.treasuryId!, type, ...base }, manager);

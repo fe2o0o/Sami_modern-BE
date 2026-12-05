@@ -54,7 +54,7 @@ const monthLabel = (m: string) => `${MONTHS_AR[Number(m.slice(5, 7)) - 1]} ${m.s
  * Approval (finance) posts ONE entry dated the month's last day:
  *   DR salaries expense (per component account) · DR commissions payable
  *   CR payroll deductions payable · CR employee advances (per employee) · CR salaries payable (per employee).
- * Payment (treasury or bank, all or some employees): DR salaries payable / CR cash.
+ * Payment (treasury, bank or an account; all or some employees): DR salaries payable / CR cash / the account.
  */
 @Injectable()
 export class PayrollService {
@@ -86,7 +86,22 @@ export class PayrollService {
     if (!run || !isWithinBranchScope(run.branchId, scope)) throw new NotFoundException('لم يتم العثور على المسير');
     // Draft: employees serving the branch whose pay branch is not set (they are in no run).
     const unassigned = run.status === PayrollStatus.DRAFT ? await this.unassignedEmployees(run.branchId) : [];
-    return { ...run, monthLabel: monthLabel(run.periodMonth), unassigned };
+    const payments = await this.paymentSources(run.payments ?? []);
+    return { ...run, payments, monthLabel: monthLabel(run.periodMonth), unassigned };
+  }
+
+  /** Each payment + the name of the treasury / bank / account it was paid from. */
+  private async paymentSources(payments: PayrollPayment[]): Promise<(PayrollPayment & { sourceLabel: string | null })[]> {
+    const ids = (pick: (p: PayrollPayment) => string | null) => [...new Set(payments.map(pick).filter((x): x is string => !!x))];
+    const [t, b, a] = [ids((p) => p.treasuryId), ids((p) => p.bankAccountId), ids((p) => p.accountId)];
+    const q = (sql: string, list: string[]) => (list.length ? (this.dataSource.query(sql, [list]) as Promise<{ id: string; label: string }[]>) : Promise.resolve([]));
+    const rows = await Promise.all([
+      q('SELECT id, name AS label FROM treasuries WHERE id IN (?)', t),
+      q("SELECT id, CONCAT(bank_name, ' - ', account_name) AS label FROM bank_accounts WHERE id IN (?)", b),
+      q("SELECT id, CONCAT(account_code, ' - ', account_name_ar) AS label FROM chart_of_accounts WHERE id IN (?)", a),
+    ]);
+    const names = new Map(rows.flat().map((r) => [r.id, r.label]));
+    return payments.map((p) => ({ ...p, sourceLabel: names.get(p.treasuryId ?? p.bankAccountId ?? p.accountId ?? '') ?? null }));
   }
 
   /** Active employees serving `branchId` (or all branches) with no «فرع صرف الراتب». */
@@ -395,8 +410,12 @@ export class PayrollService {
         throw new BadRequestException('الصرف متاح لمسير معتمد لم يُصرف بالكامل فقط');
       }
       if (dto.paymentDate < monthStart(run.periodMonth)) throw new BadRequestException('تاريخ الصرف لا يمكن أن يكون قبل شهر المسير');
-      if (dto.cash.method === HrCashMethod.TREASURY ? !dto.cash.treasuryId : !dto.cash.bankAccountId) {
-        throw new BadRequestException(dto.cash.method === HrCashMethod.TREASURY ? 'اختر الخزينة' : 'اختر الحساب البنكي');
+      const missing =
+        dto.cash.method === HrCashMethod.TREASURY ? !dto.cash.treasuryId : dto.cash.method === HrCashMethod.BANK ? !dto.cash.bankAccountId : !dto.cash.accountId;
+      if (missing) {
+        throw new BadRequestException(
+          dto.cash.method === HrCashMethod.TREASURY ? 'اختر الخزينة' : dto.cash.method === HrCashMethod.BANK ? 'اختر الحساب البنكي' : 'اختر الحساب',
+        );
       }
       const { settings } = await this.posting.accounts(manager);
       if (!settings.salariesPayableAccountId) throw new BadRequestException('حساب الرواتب المستحقة غير محدد في إعدادات المحاسبة');
@@ -410,7 +429,7 @@ export class PayrollService {
       const amount = round2(toPay.reduce((s, x) => s + x.amount, 0));
 
       const { fiscalYear, period } = await this.posting.context(dto.paymentDate, manager);
-      const cash = await this.posting.cashLeg(dto.cash, manager);
+      const cash = await this.posting.cashLeg(dto.cash, manager, { allowAccount: true, excludeAccountIds: [settings.salariesPayableAccountId] });
       const description = `صرف رواتب ${monthLabel(run.periodMonth)} — مسير ${run.runNumber ?? ''} — ${run.branchName ?? ''} (${toPay.length} موظف)`;
       const je = await this.journals.createSystemJournalEntry(
         {
@@ -438,6 +457,7 @@ export class PayrollService {
           method: dto.cash.method,
           treasuryId: dto.cash.method === HrCashMethod.TREASURY ? dto.cash.treasuryId : null,
           bankAccountId: dto.cash.method === HrCashMethod.BANK ? dto.cash.bankAccountId : null,
+          accountId: dto.cash.method === HrCashMethod.ACCOUNT ? cash.accountId : null,
           amount,
           lines: toPay.map((x) => ({ lineId: x.line.id, employeeId: x.line.employeeId, amount: x.amount })),
           journalEntryId: je.id,
@@ -465,7 +485,7 @@ export class PayrollService {
       const description = `عكس صرف رواتب — مسير ${run.runNumber ?? ''} — ${dto.reason}`;
       const rev = await this.posting.reverseEntry(p.journalEntryId!, { date, reason: dto.reason, sourceType: JournalSourceType.PAYROLL, sourceId: run.id, sourceNumber: run.runNumber, description, actorId }, manager);
       await this.posting.recordCash(
-        { method: p.method, treasuryId: p.treasuryId, bankAccountId: p.bankAccountId },
+        { method: p.method, treasuryId: p.treasuryId, bankAccountId: p.bankAccountId, accountId: p.accountId },
         { date, moneyIn: true, amount: p.amount, reversal: true, sourceType: JournalSourceType.PAYROLL, sourceId: run.id, sourceNumber: run.runNumber, journalEntryId: rev.id, description, actorId },
         manager,
       );

@@ -20,11 +20,16 @@ import {
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { AdvanceStatus, CustodySettlementType, CustodyStatus, HrCashMethod } from '../enums/advance.enum';
 
-/** Treasury / bank the money moves through. */
+/** Treasury / bank (or, for payroll, an account) the money moves through. */
 export class HrCashDto {
   @ApiProperty({ enum: HrCashMethod })
-  @IsEnum(HrCashMethod, { message: 'طريقة الدفع غير صحيحة (خزينة أو بنك)' })
+  @IsEnum(HrCashMethod, { message: 'طريقة الدفع غير صحيحة (خزينة أو بنك أو حساب)' })
   method!: HrCashMethod;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'الحساب (عند الدفع من حساب — الرواتب فقط)' })
+  @IsOptional()
+  @IsUUID(undefined, { message: 'الحساب غير صحيح' })
+  accountId?: string | null;
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

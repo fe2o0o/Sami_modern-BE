@@ -609,5 +609,6 @@ export class AdvanceService {
   private assertCashRef(c: { method: HrCashMethod; treasuryId?: string | null; bankAccountId?: string | null }): void {
     if (c.method === HrCashMethod.TREASURY && !c.treasuryId) throw new BadRequestException('اختر الخزينة');
     if (c.method === HrCashMethod.BANK && !c.bankAccountId) throw new BadRequestException('اختر الحساب البنكي');
+    if (c.method === HrCashMethod.ACCOUNT) throw new BadRequestException('الدفع من حساب متاح في صرف الرواتب فقط — اختر خزينة أو بنك');
   }
 }
