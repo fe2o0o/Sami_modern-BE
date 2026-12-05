@@ -24,6 +24,7 @@ import { PayrollLine, PayrollPayment, PayrollRun } from './entities/payroll-run.
 import {
   PayrollAdjustmentKind,
   PayrollAdvanceAllocation,
+  PayrollLateCommission,
   PayrollLineComponent,
   PayrollStatus,
 } from './enums/payroll.enum';
@@ -49,6 +50,7 @@ const monthLabel = (m: string) => `${MONTHS_AR[Number(m.slice(5, 7)) - 1]} ${m.s
  * Monthly payroll (مسير الرواتب) — Mini HR phase 6. One run per branch per month
  * for the employees whose «فرع صرف الراتب» is that branch:
  *   net = salary-package earnings + the month's sales commissions + bonuses
+ *         + late commissions of earlier months the admin chose to pay
  *         − package deductions (taxes / insurance, entered manually) − penalties
  *         − advance installments due.
  * Approval (finance) posts ONE entry dated the month's last day:
@@ -179,7 +181,12 @@ export class PayrollService {
       if (dto.commissionOverride !== undefined) line.commissionOverride = dto.commissionOverride === null ? null : round2(dto.commissionOverride);
       if (dto.advanceOverride !== undefined) line.advanceOverride = dto.advanceOverride === null ? null : round2(dto.advanceOverride);
       if (dto.notes !== undefined) line.notes = dto.notes?.trim() || null;
+      if (dto.lateCommissionIds !== undefined) {
+        const chosen = new Set(dto.lateCommissionIds);
+        line.lateCommissionItems = (line.lateCommissionItems ?? []).map((i) => ({ ...i, include: chosen.has(i.id) }));
+      }
       line.commissions = this.commissionOf(line);
+      line.lateCommissions = this.lateOf(line);
       await this.recomputeLine(line, manager, run.periodMonth);
       await manager.save(line);
       run.updatedBy = actorId ?? null;
@@ -232,6 +239,16 @@ export class PayrollService {
         }
       }
 
+      // Commissions must still be as calculated, and the chosen late ones still unpaid.
+      const start = monthStart(run.periodMonth);
+      for (const line of lines) {
+        const now = await this.commissionsOf(line.employeeId, start, date, manager);
+        const was = line.commissionDetail;
+        if (Math.abs(now.earned - (was?.earned ?? 0)) > 0.009 || Math.abs(now.returned - (was?.returned ?? 0)) > 0.009) {
+          throw new BadRequestException(`عمولات «${line.employeeName ?? ''}» تغيّرت بعد الحساب — اضغط «تحديث» ثم اعتمد`);
+        }
+      }
+
       const label = `مسير رواتب ${run.branchName ?? ''} — ${monthLabel(run.periodMonth)}`;
       // signed per account: + debit / − credit (aggregated), employee-tagged lines separate
       const agg = new Map<string, { amount: number; description: string }>();
@@ -260,6 +277,8 @@ export class PayrollService {
         const accrued = this.accruedCommission(l);
         commissions = round2(commissions + accrued);
         commissionDiff = round2(commissionDiff + l.commissions - accrued);
+        // Late commissions were booked to commissions payable when their invoice / return was posted.
+        commissions = round2(commissions + (Number(l.lateCommissions) || 0));
         // Manufacturing wages owed → moved into the net salary (DR wages payable per employee).
         const wages = round2(Number(l.manufacturingWages) || 0);
         if (wages > 0) {
@@ -353,6 +372,8 @@ export class PayrollService {
         await manager.save(advance);
       }
 
+      await this.markCommissions(run, lines, start, date, manager);
+
       run.runNumber = number;
       run.status = PayrollStatus.APPROVED;
       run.journalEntryId = je.id;
@@ -394,6 +415,9 @@ export class PayrollService {
         r.status = HrMovementStatus.REVERSED;
         await manager.save(r);
       }
+      // The commissions it paid are unpaid again (offered on the next run).
+      await manager.query('UPDATE sales_invoice_commissions SET payroll_run_id = NULL WHERE payroll_run_id = ?', [run.id]);
+      await manager.query('UPDATE sales_return_commissions SET payroll_run_id = NULL WHERE payroll_run_id = ?', [run.id]);
       run.status = PayrollStatus.REVERSED;
       run.reversalReason = dto.reason;
       run.updatedBy = actorId ?? null;
@@ -567,6 +591,9 @@ export class PayrollService {
       });
       line.commissionDetail = await this.commissionsOf(e.id, start, end, manager);
       line.commissions = this.commissionOf(line);
+      const chosen = new Set((prev?.lateCommissionItems ?? []).filter((i) => i.include).map((i) => i.id));
+      line.lateCommissionItems = (await this.lateCommissionsOf(e.id, start, manager)).map((i) => ({ ...i, include: chosen.has(i.id) }));
+      line.lateCommissions = this.lateOf(line);
       line.manufacturingWages = Math.max(0, await this.manufacturingWagesOwed(e.id, end, manager));
       await this.recomputeLine(line, manager, run.periodMonth);
       lines.push(line);
@@ -611,6 +638,7 @@ export class PayrollService {
       .select('COUNT(DISTINCT c.salesInvoiceId)', 'n')
       .addSelect('COALESCE(SUM(c.amount), 0)', 'amount')
       .where('c.employeeId = :e', { e: employeeId })
+      .andWhere('c.payrollRunId IS NULL')
       .andWhere('si.status = :st', { st: SalesInvoiceStatus.POSTED })
       .andWhere('si.invoiceDate BETWEEN :start AND :end', { start, end })
       .getRawOne<{ n: string; amount: string }>();
@@ -620,10 +648,78 @@ export class PayrollService {
       .innerJoin(SalesReturn, 'sr', 'sr.id = rc.salesReturnId AND sr.deletedAt IS NULL')
       .select('COALESCE(SUM(rc.amount), 0)', 'amount')
       .where('rc.employeeId = :e', { e: employeeId })
+      .andWhere('rc.payrollRunId IS NULL')
       .andWhere('sr.status = :st', { st: SalesReturnStatus.POSTED })
       .andWhere('sr.returnDate BETWEEN :start AND :end', { start, end })
       .getRawOne<{ amount: string }>();
     return { invoices: Number(earned?.n ?? 0), earned: round2(Number(earned?.amount ?? 0)), returned: round2(Number(returned?.amount ?? 0)) };
+  }
+
+  /** Late commissions chosen for this run (returns negative). */
+  private lateOf(line: PayrollLine): number {
+    return round2((line.lateCommissionItems ?? []).filter((i) => i.include).reduce((s, i) => s + i.amount, 0));
+  }
+
+  /**
+   * Commissions of earlier months that no payroll paid yet: invoices / returns
+   * posted after their month's payroll was approved. Only from the employee's
+   * first approved payroll month on (older ones were settled before payroll).
+   */
+  private async lateCommissionsOf(employeeId: string, start: string, manager: EntityManager): Promise<Omit<PayrollLateCommission, 'include'>[]> {
+    const [first] = (await manager.query(
+      `SELECT DATE_FORMAT(MIN(r.period_month), '%Y-%m-%d') AS m FROM payroll_runs r
+         JOIN payroll_lines pl ON pl.run_id = r.id AND pl.deleted_at IS NULL
+        WHERE pl.employee_id = ? AND r.deleted_at IS NULL AND r.status IN ('approved', 'partially_paid', 'paid')`,
+      [employeeId],
+    )) as { m: string | null }[];
+    if (!first?.m || first.m >= start) return [];
+    const rows = (await manager.query(
+      `SELECT 'invoice' AS source, c.id, si.id AS documentId, si.invoice_number AS documentNumber,
+              DATE_FORMAT(si.invoice_date, '%Y-%m-%d') AS date, c.amount
+         FROM sales_invoice_commissions c
+         JOIN sales_invoices si ON si.id = c.sales_invoice_id AND si.deleted_at IS NULL AND si.status = 'posted'
+        WHERE c.employee_id = ? AND c.payroll_run_id IS NULL AND c.deleted_at IS NULL AND c.amount <> 0
+          AND si.invoice_date >= ? AND si.invoice_date < ?
+       UNION ALL
+       SELECT 'return' AS source, c.id, sr.id AS documentId, sr.return_number AS documentNumber,
+              DATE_FORMAT(sr.return_date, '%Y-%m-%d') AS date, -c.amount AS amount
+         FROM sales_return_commissions c
+         JOIN sales_returns sr ON sr.id = c.sales_return_id AND sr.deleted_at IS NULL AND sr.status = 'posted'
+        WHERE c.employee_id = ? AND c.payroll_run_id IS NULL AND c.deleted_at IS NULL AND c.amount <> 0
+          AND sr.return_date >= ? AND sr.return_date < ?
+        ORDER BY date, documentNumber`,
+      [employeeId, first.m, start, employeeId, first.m, start],
+    )) as { source: 'invoice' | 'return'; id: string; documentId: string; documentNumber: string | null; date: string; amount: string }[];
+    return rows.map((r) => ({ source: r.source, id: r.id, documentId: r.documentId, documentNumber: r.documentNumber, date: r.date, amount: round2(Number(r.amount) || 0) }));
+  }
+
+  /** On approval: the month's commissions and the chosen late ones are now paid by this run. */
+  private async markCommissions(run: PayrollRun, lines: PayrollLine[], start: string, end: string, manager: EntityManager): Promise<void> {
+    for (const l of lines) {
+      await manager.query(
+        `UPDATE sales_invoice_commissions c JOIN sales_invoices si ON si.id = c.sales_invoice_id AND si.deleted_at IS NULL AND si.status = 'posted'
+            SET c.payroll_run_id = ? WHERE c.employee_id = ? AND c.payroll_run_id IS NULL AND si.invoice_date BETWEEN ? AND ?`,
+        [run.id, l.employeeId, start, end],
+      );
+      await manager.query(
+        `UPDATE sales_return_commissions c JOIN sales_returns sr ON sr.id = c.sales_return_id AND sr.deleted_at IS NULL AND sr.status = 'posted'
+            SET c.payroll_run_id = ? WHERE c.employee_id = ? AND c.payroll_run_id IS NULL AND sr.return_date BETWEEN ? AND ?`,
+        [run.id, l.employeeId, start, end],
+      );
+      for (const source of ['invoice', 'return'] as const) {
+        const ids = (l.lateCommissionItems ?? []).filter((i) => i.include && i.source === source).map((i) => i.id);
+        if (!ids.length) continue;
+        const [table, doc, docTable] = source === 'invoice' ? ['sales_invoice_commissions', 'sales_invoice_id', 'sales_invoices'] : ['sales_return_commissions', 'sales_return_id', 'sales_returns'];
+        const res = (await manager.query(
+          `UPDATE ${table} c JOIN ${docTable} d ON d.id = c.${doc} AND d.deleted_at IS NULL AND d.status = 'posted'
+              SET c.payroll_run_id = ? WHERE c.id IN (?) AND c.employee_id = ? AND c.payroll_run_id IS NULL`,
+          [run.id, ids, l.employeeId],
+        )) as { affectedRows?: number };
+        if ((res?.affectedRows ?? 0) !== ids.length) {
+          throw new BadRequestException(`عمولات متأخرة لـ «${l.employeeName ?? ''}» صُرفت أو أُلغيت بعد الحساب — اضغط «تحديث» ثم اعتمد`);
+        }
+      }
+    }
   }
 
   /**
@@ -639,7 +735,9 @@ export class PayrollService {
     line.bonuses = round2((line.adjustments ?? []).filter((a) => a.kind === PayrollAdjustmentKind.BONUS).reduce((s, a) => s + a.amount, 0));
     const penalties = round2((line.adjustments ?? []).filter((a) => a.kind === PayrollAdjustmentKind.PENALTY).reduce((s, a) => s + a.amount, 0));
     line.deductions = round2(compDeductions + penalties);
-    const available = round2(line.earnings + line.commissions + (Number(line.manufacturingWages) || 0) + line.bonuses - line.deductions);
+    const available = round2(
+      line.earnings + line.commissions + (Number(line.lateCommissions) || 0) + (Number(line.manufacturingWages) || 0) + line.bonuses - line.deductions,
+    );
 
     // Re-plan the advance recovery whenever the pay changes (always against the open installments).
     const due = await manager
@@ -675,7 +773,7 @@ export class PayrollService {
     const sum = (f: (l: PayrollLine) => number) => round2(lines.reduce((s, l) => s + f(l), 0));
     run.employeesCount = lines.length;
     run.totalEarnings = sum((l) => l.earnings);
-    run.totalCommissions = sum((l) => l.commissions);
+    run.totalCommissions = sum((l) => l.commissions + (Number(l.lateCommissions) || 0));
     run.totalManufacturingWages = sum((l) => Number(l.manufacturingWages) || 0);
     run.totalBonuses = sum((l) => l.bonuses);
     run.totalDeductions = sum((l) => l.deductions);

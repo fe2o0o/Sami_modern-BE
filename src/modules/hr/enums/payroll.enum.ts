@@ -59,3 +59,19 @@ export interface PayrollCommissionDetail {
   earned: number;
   returned: number;
 }
+
+/**
+ * A commission from an earlier month that no payroll paid yet (invoice / return
+ * posted after that month's payroll was approved). Returns are negative.
+ * `include` = pay it with this run; left out, it shows again next month.
+ */
+export interface PayrollLateCommission {
+  source: 'invoice' | 'return';
+  /** sales_invoice_commissions / sales_return_commissions row id. */
+  id: string;
+  documentId: string;
+  documentNumber: string | null;
+  date: string;
+  amount: number;
+  include: boolean;
+}

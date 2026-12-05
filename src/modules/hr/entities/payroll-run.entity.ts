@@ -4,6 +4,7 @@ import { numericTransformer } from '../../../shared/transformers/numeric.transfo
 import {
   PayrollAdvanceAllocation,
   PayrollCommissionDetail,
+  PayrollLateCommission,
   PayrollLineAdjustment,
   PayrollLineComponent,
   PayrollStatus,
@@ -177,6 +178,14 @@ export class PayrollLine extends BaseEntity {
 
   @Column({ type: 'json', nullable: true })
   commissionDetail!: PayrollCommissionDetail | null;
+
+  /** Unpaid commissions of earlier months offered on this run (each with `include`). */
+  @Column({ type: 'json', nullable: true })
+  lateCommissionItems!: PayrollLateCommission[] | null;
+
+  /** The late commissions chosen to be paid with this run (included in the net). */
+  @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
+  lateCommissions!: number;
 
   /** Bank details snapshot (bank-transfer file). */
   @Column({ type: 'varchar', length: 255, nullable: true })

@@ -1,4 +1,4 @@
-import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../../../shared/entities/base.entity';
 import { numericTransformer } from '../../../shared/transformers/numeric.transformer';
 import { SalesCommissionType } from '../enums/sales-invoice.enum';
@@ -41,4 +41,9 @@ export class SalesInvoiceCommission extends BaseEntity {
   /** Resolved commission amount. */
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   amount!: number;
+
+  /** The payroll run that paid this commission to the employee (null = not paid yet). */
+  @Index('IDX_sales_invoice_commissions_payroll_run')
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  payrollRunId!: string | null;
 }

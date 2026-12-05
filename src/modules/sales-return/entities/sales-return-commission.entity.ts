@@ -47,4 +47,9 @@ export class SalesReturnCommission extends BaseEntity {
   /** Commission taken back. */
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   amount!: number;
+
+  /** The payroll run that deducted this from the employee's commissions (null = not yet). */
+  @Index('IDX_sales_return_commissions_payroll_run')
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  payrollRunId!: string | null;
 }

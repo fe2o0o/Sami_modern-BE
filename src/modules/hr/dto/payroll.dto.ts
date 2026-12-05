@@ -95,6 +95,12 @@ export class UpdatePayrollLineDto {
   @Min(0, { message: 'قسط السلفة لا يمكن أن يكون سالباً' })
   advanceOverride?: number | null;
 
+  @ApiPropertyOptional({ type: [String], description: 'Late commissions (row ids) to pay with this run; the rest wait.' })
+  @IsOptional()
+  @IsArray()
+  @IsUUID(undefined, { each: true, message: 'عمولة متأخرة غير صحيحة' })
+  lateCommissionIds?: string[];
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
