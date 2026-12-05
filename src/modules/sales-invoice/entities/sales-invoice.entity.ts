@@ -27,6 +27,8 @@ export interface SalesCashSplit {
  * REVERSED invoices are immutable and never physically deleted; corrections are
  * made via a Sales Return or a document Reversal.
  */
+// Dashboards filter posted invoices by date and branch.
+@Index('IDX_sales_invoices_status_date_branch', ['status', 'invoiceDate', 'branchId'])
 @Entity('sales_invoices')
 export class SalesInvoice extends BaseEntity {
   /** Assigned on posting (e.g. SI-2026-000001); drafts have none. */

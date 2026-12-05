@@ -12,6 +12,7 @@ import { SalesReturnItem } from './sales-return-item.entity';
  * (revenue/VAT down, COGS reversed, inventory up), and the customer's receivable
  * is reduced (credit sale) or a cash/bank refund is paid (cash sale).
  */
+@Index('IDX_sales_returns_status_date_branch', ['status', 'returnDate', 'branchId'])
 @Entity('sales_returns')
 export class SalesReturn extends BaseEntity {
   @Index({ unique: true })

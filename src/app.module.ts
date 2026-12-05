@@ -47,6 +47,8 @@ import { SupplierModule } from './modules/supplier/supplier.module';
 import { StockModule } from './modules/stock/stock.module';
 import { LookupsModule } from './modules/lookups/lookups.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { FinancialCenterModule } from './modules/financial-center/financial-center.module';
+import { SalesDashboardModule } from './modules/sales-dashboard/sales-dashboard.module';
 import { AiModule } from './modules/ai/ai.module';
 import { ExcelModule } from './common/excel/excel.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
@@ -100,6 +102,8 @@ import { NotificationModule } from './modules/notification/notification.module';
     StockModule,
     LookupsModule,
     DashboardModule,
+    FinancialCenterModule,
+    SalesDashboardModule,
     AiModule,
     ExcelModule,
   ],

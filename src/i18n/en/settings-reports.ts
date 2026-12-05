@@ -137,4 +137,16 @@ export const settingsReports: Record<string, string> = {
   "نوع الإشعار غير معروف": "Unknown notification type",
   "أحد الأدوار المختارة غير موجود": "One of the selected roles doesn't exist",
   "أحد المستخدمين المختارين غير موجود": "One of the selected users doesn't exist",
+  // financial intelligence center
+  "بداية فترة المقارنة بعد نهايتها": "The comparison start is after its end",
+  "تاريخ بداية المقارنة غير صحيح": "Invalid comparison start date",
+  "تاريخ نهاية المقارنة غير صحيح": "Invalid comparison end date",
+  "بدون فرع": "No branch",
+  "بدون مجموعة": "No group",
+  "حسابات بنكية مشتركة": "Shared bank accounts",
+  // sales dashboard
+  "نوع التجميع غير صحيح": "Invalid grouping",
+  "حقل الترتيب غير صحيح": "Invalid sort field",
+  "اتجاه الترتيب غير صحيح": "Invalid sort direction",
+  "حالة الفاتورة غير صحيحة": "Invalid invoice status",
 };

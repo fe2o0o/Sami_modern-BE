@@ -119,6 +119,7 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
     group: 'reports',
     labelAr: 'التقارير',
     modules: [
+      { module: 'financial_center', labelAr: 'مركز التحليل المالي (لوحة التحكم)', actions: [A.VIEW] },
       { module: 'report_profit_loss', labelAr: 'الأرباح والخسائر', actions: [A.VIEW] },
       { module: 'report_product_income', labelAr: 'دخل المنتجات', actions: [A.VIEW] },
       { module: 'report_product_sales_detail', labelAr: 'دخل المنتجات التفصيلي', actions: [A.VIEW] },

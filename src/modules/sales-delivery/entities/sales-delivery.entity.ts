@@ -13,6 +13,7 @@ import { SalesDeliveryItem } from './sales-delivery-item.entity';
  * goods out of a warehouse and books the cost of sales. It may fulfil a posted
  * sales invoice (releasing that invoice's reservation) or stand alone.
  */
+@Index('IDX_sales_deliveries_date_branch', ['deliveryDate', 'branchId'])
 @Entity('sales_deliveries')
 export class SalesDelivery extends BaseEntity {
   @Index()
