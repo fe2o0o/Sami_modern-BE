@@ -13,6 +13,8 @@ import { StockDirection, StockMovementType } from '../enums/stock.enum';
 @Entity('stock_movements')
 @Index('IDX_stock_movements_product_date', ['productId', 'movementDate'])
 @Index('IDX_stock_movements_source', ['sourceType', 'sourceId'])
+@Index('IDX_stock_movements_date', ['movementDate'])
+@Index('IDX_stock_movements_warehouse_date', ['warehouseId', 'movementDate'])
 export class StockMovement extends BaseEntity {
   @ManyToOne(() => Warehouse, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'warehouse_id' })

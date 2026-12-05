@@ -11,6 +11,7 @@ import { PurchaseReturnItem } from './purchase-return-item.entity';
  * reduces the payable (or records a refund), reverses the inventory value and the
  * recoverable input VAT, and the supplier's payable is reduced.
  */
+@Index('IDX_purchase_returns_status_date_branch', ['status', 'returnDate', 'branchId'])
 @Entity('purchase_returns')
 export class PurchaseReturn extends BaseEntity {
   @Index({ unique: true })

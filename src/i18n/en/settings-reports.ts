@@ -149,4 +149,7 @@ export const settingsReports: Record<string, string> = {
   "حقل الترتيب غير صحيح": "Invalid sort field",
   "اتجاه الترتيب غير صحيح": "Invalid sort direction",
   "حالة الفاتورة غير صحيحة": "Invalid invoice status",
+  // purchase dashboard
+  "المورد غير صحيح": "Invalid supplier",
+  "بدون تصنيف": "Uncategorized",
 };

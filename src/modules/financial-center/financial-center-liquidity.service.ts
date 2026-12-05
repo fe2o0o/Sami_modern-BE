@@ -21,7 +21,7 @@ import {
   round2,
 } from './financial-center-math';
 
-type PartyKind = 'customer' | 'supplier';
+export type PartyKind = 'customer' | 'supplier';
 
 interface PartyRowRaw {
   id: string;
@@ -266,32 +266,50 @@ export class FinancialCenterLiquidityService {
     return { window: w, side: await this.parties('customer', q, scope, w) };
   }
 
+  /** The supplier side alone (payables of the purchase dashboard) — every supplier with a balance, same rules as the Financial Center. */
+  async supplierPayables(q: FinancialCenterQueryDto, scope: BranchScope) {
+    const w = this.ledger.window(q);
+    return { window: w, side: await this.parties('supplier', q, scope, w, Number.POSITIVE_INFINITY) };
+  }
+
   /**
    * FIFO position of each given customer today, over ALL their movements (a
    * receipt settles the customer's oldest open charge, whatever its branch) —
    * gives each invoice's still-open amount (`openItems[].sourceId`).
    */
-  async customerPositions(customerIds: string[], asOf: string = businessToday()) {
+  customerPositions(customerIds: string[], asOf: string = businessToday()) {
+    return this.partyPositions('customer', customerIds, asOf);
+  }
+
+  /**
+   * FIFO position of each given customer or supplier at `asOf`, over all their
+   * movements. Amounts are what the party owes us (customer) or we owe them
+   * (supplier) — so for both a charge is positive and a payment negative.
+   */
+  async partyPositions(kind: PartyKind, ids: string[], asOf: string = businessToday()) {
     const out = new Map<string, ReturnType<typeof partyPosition>>();
-    if (!customerIds.length) return out;
+    if (!ids.length) return out;
+    const table = kind === 'customer' ? 'customer_transactions' : 'supplier_transactions';
+    const col = kind === 'customer' ? 'customer_id' : 'supplier_id';
     const rows: PartyRowRaw[] = await this.dataSource.query(
-      `SELECT t.id, t.customer_id pid, DATE_FORMAT(t.transaction_date,'%Y-%m-%d') d, t.type, t.source_type st, t.source_id sid, t.debit, t.credit, NULL br
-         FROM customer_transactions t
-        WHERE t.deleted_at IS NULL AND t.transaction_date <= ? AND t.customer_id IN (?)`,
-      [asOf, customerIds],
+      `SELECT t.id, t.${col} pid, DATE_FORMAT(t.transaction_date,'%Y-%m-%d') d, t.type, t.source_type st, t.source_id sid, t.debit, t.credit, NULL br
+         FROM ${table} t
+        WHERE t.deleted_at IS NULL AND t.transaction_date <= ? AND t.${col} IN (?)`,
+      [asOf, ids],
     );
     const byParty = new Map<string, PartyMovement[]>();
     for (const r of rows) {
-      const m: PartyMovement = { date: r.d, type: r.type, sourceType: r.st, sourceId: r.sid, rowId: r.id, amount: Number(r.debit) - Number(r.credit) };
+      const amount = kind === 'customer' ? Number(r.debit) - Number(r.credit) : Number(r.credit) - Number(r.debit);
+      const m: PartyMovement = { date: r.d, type: r.type, sourceType: r.st, sourceId: r.sid, rowId: r.id, amount };
       byParty.set(r.pid, [...(byParty.get(r.pid) ?? []), m]);
     }
-    const meta = await this.partyMeta('customer', [...byParty.keys()]);
+    const meta = await this.partyMeta(kind, [...byParty.keys()]);
     for (const [id, movements] of byParty) out.set(id, partyPosition(movements, asOf, meta.get(id)?.paymentTerms ?? null));
     return out;
   }
 
   /** Balances, aging, trend and per-party rows for customers or suppliers. */
-  private async parties(kind: PartyKind, q: FinancialCenterQueryDto, scope: BranchScope, w: FcWindow) {
+  private async parties(kind: PartyKind, q: FinancialCenterQueryDto, scope: BranchScope, w: FcWindow, limit = 100) {
     const rows = await this.partyRows(kind, w.to);
     const today = businessToday();
     const agingDate = w.to < today ? w.to : today;
@@ -417,7 +435,7 @@ export class FinancialCenterLiquidityService {
       },
       aging,
       trend,
-      parties: partyRows.sort((a, b) => b.outstanding - a.outstanding).slice(0, 100),
+      parties: partyRows.sort((a, b) => b.outstanding - a.outstanding).slice(0, limit),
     };
   }
 

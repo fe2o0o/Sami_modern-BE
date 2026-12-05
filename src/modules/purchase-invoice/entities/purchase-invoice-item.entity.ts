@@ -11,6 +11,7 @@ import { PurchaseInvoice } from './purchase-invoice.entity';
  * (after-discount, pre-VAT) unit cost the line was received into inventory at —
  * used to reverse a return at the original cost, never at today's cost.
  */
+@Index('IDX_purchase_invoice_items_product', ['productId'])
 @Entity('purchase_invoice_items')
 export class PurchaseInvoiceItem extends BaseEntity {
   @ManyToOne(() => PurchaseInvoice, (invoice) => invoice.items, {

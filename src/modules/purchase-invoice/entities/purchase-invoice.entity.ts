@@ -15,6 +15,7 @@ import type { PurchaseLandedExpense } from '../landed-cost.util';
  * REVERSED invoices are immutable and never physically deleted; corrections are
  * made via a Purchase Return or a document Reversal.
  */
+@Index('IDX_purchase_invoices_status_date_branch', ['status', 'invoiceDate', 'branchId'])
 @Entity('purchase_invoices')
 export class PurchaseInvoice extends BaseEntity {
   /** Assigned on posting (e.g. PI-2026-000001); drafts have none. */

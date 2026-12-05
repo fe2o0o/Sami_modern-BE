@@ -608,6 +608,10 @@ export class ManufacturingProductionService {
       // Internal production stages: the product goes to the warehouse only once all are done.
       await this.stages.assertAllDone(order.id, manager);
 
+      // Snapshot of the estimate as it stood before production (the stored plan at
+      // today's costs) — kept so estimated vs actual can be compared later.
+      const estimatedCost = await this.estimatedTotal(order, manager);
+
       // The order's own hold is released first, so its components can be issued below
       // (the issue still refuses stock reserved for invoices / other orders).
       await this.releaseComponentsWithin(order.id, manager, order.components);
@@ -866,6 +870,7 @@ export class ManufacturingProductionService {
       order.directMaterialCost = directCost;
       order.laborCost = laborCost;
       order.totalCost = totalCost;
+      order.estimatedCost = estimatedCost;
       order.journalEntryId = journal?.id ?? null;
       order.accountingPeriodId = period.id;
       order.producedAt = new Date();
@@ -1035,6 +1040,19 @@ export class ManufacturingProductionService {
       const today = todayIso();
       await this.syncInvoiceLineCost(order, round2(total / order.quantity), today, 'estimate', actorId, manager);
     });
+  }
+
+  /**
+   * Read-only: today's estimated total cost of each order (same rule as the
+   * invoice-line estimate) — for reports. Orders not found are left out.
+   */
+  async estimatedTotals(orderIds: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (!orderIds.length) return out;
+    const manager = this.dataSource.manager;
+    const orders = await manager.find(ManufacturingOrder, { where: { id: In(orderIds) }, relations: { components: true } });
+    for (const o of orders) out.set(o.id, await this.estimatedTotal(o, manager));
+    return out;
   }
 
   /** Estimated cost of an unproduced order: components at today's cost + fee + direct material. */

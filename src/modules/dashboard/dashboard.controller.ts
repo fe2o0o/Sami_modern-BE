@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
 import { DashboardQueryDto } from './dto/dashboard-query.dto';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
+import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
 import type { BranchScope as BranchScopeType } from '../../common/utils/branch-scope.util';
 
 /**
@@ -36,6 +37,8 @@ export class DashboardController {
   }
 
   @Get('inventory')
+  // Shows stock values: same permission as the stock pages (the rest of the dashboard stays open).
+  @RequirePermissions('stock.view')
   @ApiOperation({ summary: 'حالة المخزون: القيمة، النواقص، حسب المخزن، التصنيع' })
   inventory(@Query() query: DashboardQueryDto, @BranchScope() scope: BranchScopeType) {
     return this.service.inventory(query, scope);

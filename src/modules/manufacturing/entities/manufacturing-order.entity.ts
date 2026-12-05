@@ -111,6 +111,12 @@ export class ManufacturingOrder extends BaseEntity {
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   laborCost!: number;
 
+  /** Snapshot of the estimated total cost taken at production, just before the actual
+   *  cost replaced it (planned components at that day's cost + fee + direct material +
+   *  planned stage wages). Null for orders produced before the snapshot existed. */
+  @Column({ type: 'decimal', precision: 18, scale: 2, nullable: true, transformer: numericTransformer })
+  estimatedCost!: number | null;
+
   /** Produced units still held for the customer in the warehouse's «مصنّع لعملاء»
    *  balance (not for sale, not averaged); goes down as they are delivered / released. */
   @Column({ type: 'decimal', precision: 18, scale: 3, default: 0, transformer: numericTransformer })

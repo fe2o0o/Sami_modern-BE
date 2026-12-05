@@ -50,6 +50,9 @@ import { LookupsModule } from './modules/lookups/lookups.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { FinancialCenterModule } from './modules/financial-center/financial-center.module';
 import { SalesDashboardModule } from './modules/sales-dashboard/sales-dashboard.module';
+import { PurchaseDashboardModule } from './modules/purchase-dashboard/purchase-dashboard.module';
+import { InventoryDashboardModule } from './modules/inventory-dashboard/inventory-dashboard.module';
+import { ManufacturingDashboardModule } from './modules/manufacturing-dashboard/manufacturing-dashboard.module';
 import { AiModule } from './modules/ai/ai.module';
 import { ExcelModule } from './common/excel/excel.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
@@ -106,6 +109,9 @@ import { NotificationModule } from './modules/notification/notification.module';
     DashboardModule,
     FinancialCenterModule,
     SalesDashboardModule,
+    PurchaseDashboardModule,
+    InventoryDashboardModule,
+    ManufacturingDashboardModule,
     AiModule,
     ExcelModule,
   ],
