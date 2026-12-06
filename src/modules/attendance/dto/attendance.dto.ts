@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -18,7 +18,7 @@ import {
   Min,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
-import { AppFeature, PunchSource, PunchStatus, PunchType } from '../attendance.enum';
+import { AppFeature, AttendanceNetworkMode, PunchSource, PunchStatus, PunchType } from '../attendance.enum';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -58,6 +58,14 @@ export class BranchLocationDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(-90) @Max(90) latitude?: number | null;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(-180) @Max(180) longitude?: number | null;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(20) @Max(5000) attendanceRadiusM?: number;
+  @ApiPropertyOptional({ enum: AttendanceNetworkMode }) @IsOptional() @IsEnum(AttendanceNetworkMode, { message: 'وضع شبكة الفرع غير صحيح' }) attendanceNetworkMode?: AttendanceNetworkMode;
+  @ApiPropertyOptional({ type: [String], description: 'عناوين IP أو نطاقات CIDR لشبكة الفرع' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20, { message: 'الحد الأقصى 20 شبكة للفرع' })
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  attendanceNetworks?: string[];
 }
 
 // ── employee setup ─────────────────────────────────────
@@ -84,6 +92,8 @@ export class PunchQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
   @ApiPropertyOptional({ enum: PunchStatus }) @IsOptional() @IsEnum(PunchStatus) status?: PunchStatus;
   @ApiPropertyOptional({ enum: PunchSource }) @IsOptional() @IsEnum(PunchSource) source?: PunchSource;
+  /** true = only punches flagged as suspicious (not yet reviewed). */
+  @ApiPropertyOptional() @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean() suspicious?: boolean;
 }
 
 /** HR adds a missed punch by hand (Cairo date + time). */

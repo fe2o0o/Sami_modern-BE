@@ -14,9 +14,10 @@ The owner's rule: *"don't change current flow or don't make contract break flow"
 - Posting an invoice still creates one manufacturing order per manufacturing line, exactly as before. **No MO split** (the code assumes one MO per invoice line: delivery `moByItem`, produce `owedNow`, MTO cost).
 - **No gates**: starting an MO, returns, invoice reversal and deliveries do not check contracts. Conflicts show only as **warnings on the contract** (invoice reversed/not posted, returned after contracting, MO started before confirmation).
 - Contracts post **no journal entries** and change no invoice, stock or manufacturing data.
-- Quantity rule: contracted per line ≤ invoice qty − posted returns − other non-cancelled contracts.
+- **Scope (owner, 2026-12-06):** a contract includes EVERY product line of the invoice except services (stock + made-to-order), at the full quantity less posted returns. One active contract per invoice; cancel it to create a new one.
+- **Design per item:** product images are snapshotted on the item; the user ticks the approved images («نفس صور المنتج») or marks «تصميم مخصص», which enables the sketch editor (Fabric.js) for that item. Sketch = canvas JSON in `sales_contract_sketches` + PNG preview in private `storage/contracts/<contractId>/`; product images for the editor background are streamed through the API.
 
-Phase 1 (done, uncommitted): tables + migration `1795400000000-SalesContracts` (starter template «تفصيل عام», grants), API `/sales/contracts`, FE list `/app/sales/contracts`, wizard `/app/sales/contracts/new?invoiceId=`, details page, invoice header button + contracts card, EN i18n, unit tests (`spec-values.util.spec.ts`), e2e 33/33.
+Phase 1 + sketch editor (e2e 41/41) — design columns + sketches table come from migration `1795450000000-SalesContractDesign` (1795400000000 was already run, so it must not be edited): tables + migration `1795400000000-SalesContracts` (starter template «تفصيل عام», grants), API `/sales/contracts`, FE list `/app/sales/contracts`, wizard `/app/sales/contracts/new?invoiceId=`, details page, invoice header button + contracts card, EN i18n, unit tests (`spec-values.util.spec.ts`), e2e 33/33.
 
 ## 1. Existing entities and relationships
 

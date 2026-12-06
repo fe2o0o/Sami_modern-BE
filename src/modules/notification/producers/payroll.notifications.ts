@@ -202,6 +202,27 @@ export class PayrollNotifications {
     });
   }
 
+  /** An accepted punch with fake-location signs → HR reviews it in the punches log. */
+  punchSuspicious(punchId: string, employeeId: string, punchType: string, flags: string[], branchId: string | null): void {
+    this.run('punchSuspicious', async () => {
+      const e = await this.one('SELECT name FROM employees WHERE id = ?', [employeeId]);
+      const branches = branchId ? [branchId] : await this.employeeBranches(employeeId);
+      await this.notifications.emit(NotificationType.ATTENDANCE_PUNCH_SUSPICIOUS, {
+        branchIds: branches,
+        staff: {
+          severity: NotificationSeverity.WARNING,
+          title: punchType === 'out' ? 'بصمة انصراف مشبوهة — {name}' : 'بصمة حضور مشبوهة — {name}',
+          body: '{reason}',
+          params: { name: e?.name ?? '', reason: flags.join(' · ') },
+          link: '/app/hr/attendance/punches?suspicious=1',
+          entityType: 'attendance_punch',
+          entityId: punchId,
+          branchId: branchId ?? null,
+        },
+      });
+    });
+  }
+
   /** HR approved a rejected punch or voided one → the employee (portal). */
   punchReviewed(punchId: string, action: 'approved' | 'voided', actorId: string | null | undefined): void {
     this.run('punchReviewed', async () => {

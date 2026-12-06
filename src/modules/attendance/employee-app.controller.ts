@@ -1,5 +1,5 @@
 import { CompanyService } from '../company/company.service';
-import { Body, Controller, Get, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Ip, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
@@ -97,8 +97,8 @@ export class EmployeeAppController {
   @RequireAppFeature(AppFeature.ATTENDANCE)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'تسجيل حضور / انصراف بالموقع' })
-  async doPunch(@CurrentEmployee() e: Employee, @Body() dto: EmployeeAppPunchDto) {
-    const p = await this.punch.punchFromApp(e, dto);
+  async doPunch(@CurrentEmployee() e: Employee, @Body() dto: EmployeeAppPunchDto, @Ip() ip: string) {
+    const p = await this.punch.punchFromApp(e, dto, ip);
     return {
       id: p.id,
       punchType: p.punchType,

@@ -73,6 +73,30 @@ export class AttendancePunch extends BaseEntity {
   @Column({ type: 'varchar', length: 255, nullable: true })
   deviceInfo!: string | null;
 
+  /** Random id the employee app keeps on the phone (same phone ⇒ same id). */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  deviceId!: string | null;
+
+  /** The phone's public IP as seen by the server (not fakeable by a GPS app). */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  clientIp!: string | null;
+
+  /** Accepted but looks faked (off the branch network, repeated exact GPS, impossible travel, shared phone…). */
+  @Index('IDX_attendance_punches_suspicious')
+  @Column({ type: 'boolean', default: false })
+  suspicious!: boolean;
+
+  /** Why it was flagged (Arabic source texts). */
+  @Column({ type: 'json', nullable: true })
+  flags!: string[] | null;
+
+  /** HR looked at the flagged punch and kept it. */
+  @Column({ type: 'datetime', nullable: true })
+  flagReviewedAt!: Date | null;
+
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  flagReviewedByUserId!: string | null;
+
   /** Manual correction: why it was added, and by whom. */
   @Column({ type: 'text', nullable: true })
   note!: string | null;

@@ -1,11 +1,23 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
-import { CancelContractDto, ContractQueryDto, CreateContractDto, SaveSpecDto, UpdateContractDto } from './dto/sales-contract.dto';
-import { SalesContractService } from './sales-contract.service';
+import { CancelContractDto, ContractQueryDto, CreateContractDto, ReopenContractDto, SaveDesignDto, SaveSketchDto, SaveSpecDto, UpdateContractDto } from './dto/sales-contract.dto';
+import { MAX_SKETCH_BYTES, SalesContractService } from './sales-contract.service';
+import type { UploadedSketchFile } from './sales-contract.service';
+
+/** Stream a private file inline with a UTF-8 file name. */
+function sendFile(res: Response, file: { path: string; mimeType: string; fileName: string }): void {
+  res.setHeader('Content-Type', file.mimeType);
+  res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.sendFile(file.path);
+}
 
 @ApiTags('Sales Contracts')
 @ApiBearerAuth('access-token')
@@ -69,6 +81,90 @@ export class SalesContractController {
     @BranchScope() scope: string[] | null,
   ) {
     return this.service.saveSpec(id, itemId, dto, actorId, scope);
+  }
+
+  @Put(':id/items/:itemId/design')
+  @RequirePermissions('contracts.edit')
+  @ResponseMessage('تم حفظ التصميم')
+  @ApiOperation({ summary: 'نوع التصميم: نفس صور المنتج (وأي الصور) أم تصميم مخصص' })
+  saveDesign(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() dto: SaveDesignDto,
+    @CurrentUser('userId') actorId: string,
+    @BranchScope() scope: string[] | null,
+  ) {
+    return this.service.saveDesign(id, itemId, dto, actorId, scope);
+  }
+
+  @Get(':id/items/:itemId/sketch')
+  @RequirePermissions('contracts.view')
+  @ApiOperation({ summary: 'رسم الصنف (بيانات المحرر)' })
+  getSketch(@Param('id', ParseUUIDPipe) id: string, @Param('itemId', ParseUUIDPipe) itemId: string, @BranchScope() scope: string[] | null) {
+    return this.service.getSketch(id, itemId, scope);
+  }
+
+  @Put(':id/items/:itemId/sketch')
+  @RequirePermissions('contracts.edit')
+  @ResponseMessage('تم حفظ الرسم')
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'حفظ رسم الصنف: canvas (JSON) + preview (PNG)' })
+  @UseInterceptors(
+    FileFieldsInterceptor([{ name: 'canvas', maxCount: 1 }, { name: 'preview', maxCount: 1 }], { limits: { fileSize: MAX_SKETCH_BYTES, files: 2 } }),
+  )
+  saveSketch(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @UploadedFiles() files: { canvas?: UploadedSketchFile[]; preview?: UploadedSketchFile[] },
+    @Body() dto: SaveSketchDto,
+    @CurrentUser('userId') actorId: string,
+    @BranchScope() scope: string[] | null,
+  ) {
+    return this.service.saveSketch(id, itemId, { canvas: files?.canvas?.[0], preview: files?.preview?.[0] }, dto, actorId, scope);
+  }
+
+  @Get(':id/items/:itemId/sketch/preview')
+  @RequirePermissions('contracts.view')
+  async sketchPreview(@Param('id', ParseUUIDPipe) id: string, @Param('itemId', ParseUUIDPipe) itemId: string, @BranchScope() scope: string[] | null, @Res() res: Response) {
+    sendFile(res, await this.service.sketchPreview(id, itemId, scope));
+  }
+
+  @Get(':id/items/:itemId/images/:imageId')
+  @RequirePermissions('contracts.view')
+  async itemImage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
+    @BranchScope() scope: string[] | null,
+    @Res() res: Response,
+  ) {
+    sendFile(res, await this.service.itemImage(id, itemId, imageId, scope));
+  }
+
+  @Post(':id/confirm')
+  @HttpCode(200)
+  @RequirePermissions('contracts.confirm')
+  @ResponseMessage('تم اعتماد العقد')
+  @ApiOperation({ summary: 'اعتماد العقد — تثبيت المواصفات والتصميم' })
+  confirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('userId') actorId: string, @BranchScope() scope: string[] | null) {
+    return this.service.confirm(id, actorId, scope);
+  }
+
+  @Post(':id/reopen')
+  @HttpCode(200)
+  @RequirePermissions('contracts.confirm')
+  @ResponseMessage('تمت إعادة فتح العقد للتعديل')
+  @ApiOperation({ summary: 'إعادة فتح عقد معتمد للتعديل (نسخة مواصفات جديدة)' })
+  reopen(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReopenContractDto, @CurrentUser('userId') actorId: string, @BranchScope() scope: string[] | null) {
+    return this.service.reopen(id, dto, actorId, scope);
+  }
+
+  @Post(':id/printed')
+  @HttpCode(200)
+  @RequirePermissions('contracts.print')
+  @ApiOperation({ summary: 'تسجيل طباعة / حفظ PDF في سجل العقد' })
+  printed(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('userId') actorId: string, @BranchScope() scope: string[] | null) {
+    return this.service.printed(id, actorId, scope);
   }
 
   @Post(':id/cancel')

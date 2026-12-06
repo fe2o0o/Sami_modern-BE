@@ -19,6 +19,8 @@ export class EmployeeAppPunchDto {
   @ApiProperty() @Type(() => Number) @IsNumber() @Min(-180) @Max(180) longitude!: number;
   @ApiPropertyOptional({ description: 'دقة الموقع بالمتر' }) @IsOptional() @Type(() => Number) @IsNumber() @Min(0) accuracy?: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(255) deviceInfo?: string;
+  /** Random id the app keeps on this phone. */
+  @ApiPropertyOptional() @IsOptional() @IsString() @Matches(/^[A-Za-z0-9-]{8,64}$/, { message: 'معرّف الجهاز غير صحيح' }) deviceId?: string;
 }
 
 export class EmployeeAppMonthQueryDto {

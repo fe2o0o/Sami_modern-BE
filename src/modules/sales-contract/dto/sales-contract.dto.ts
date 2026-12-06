@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMinSize,
   IsArray,
   IsDateString,
   IsEnum,
@@ -11,22 +10,36 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
-import { ContractStatus } from '../sales-contract.enum';
+import { ContractDesignMode, ContractStatus } from '../sales-contract.enum';
 
 export class CreateContractItemDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID(undefined, { message: 'سطر الفاتورة غير صحيح' })
   salesInvoiceItemId!: string;
 
-  @ApiProperty()
+  /** Ignored — a contract always takes each line's full remaining quantity. Kept for older clients. */
+  @ApiPropertyOptional()
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({}, { message: 'الكمية غير صحيحة' })
-  @Min(0.001, { message: 'الكمية يجب أن تكون أكبر من صفر' })
-  quantity!: number;
+  quantity?: number;
+
+  @ApiPropertyOptional({ enum: ContractDesignMode })
+  @IsOptional()
+  @IsEnum(ContractDesignMode, { message: 'نوع التصميم غير صحيح' })
+  designMode?: ContractDesignMode;
+
+  /** Product images the customer approved (standard design). Default: all. */
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsUUID(undefined, { each: true, message: 'الصورة غير صحيحة' })
+  selectedImageIds?: string[];
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
@@ -69,11 +82,13 @@ export class CreateContractDto {
   internalNotes?: string | null;
 
   @ApiProperty({ type: [CreateContractItemDto] })
+  /** Optional per-line settings (template, description, specs, design). Every non-service line is included anyway. */
+  @ApiPropertyOptional({ type: [CreateContractItemDto] })
+  @IsOptional()
   @IsArray()
-  @ArrayMinSize(1, { message: 'اختر صنفاً واحداً على الأقل' })
   @ValidateNested({ each: true })
   @Type(() => CreateContractItemDto)
-  items!: CreateContractItemDto[];
+  items?: CreateContractItemDto[];
 }
 
 export class UpdateContractDto {
@@ -113,6 +128,13 @@ export class SaveSpecDto {
   values!: Record<string, unknown>;
 }
 
+export class ReopenContractDto {
+  @ApiProperty()
+  @IsString({ message: 'سبب إعادة الفتح مطلوب' })
+  @MaxLength(1000)
+  reason!: string;
+}
+
 export class CancelContractDto {
   @ApiProperty()
   @IsString({ message: 'سبب الإلغاء مطلوب' })
@@ -150,4 +172,33 @@ export class ContractQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsDateString()
   dateTo?: string;
+}
+
+export class SaveDesignDto {
+  @ApiProperty({ enum: ContractDesignMode })
+  @IsEnum(ContractDesignMode, { message: 'نوع التصميم غير صحيح' })
+  designMode!: ContractDesignMode;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsUUID(undefined, { each: true, message: 'الصورة غير صحيحة' })
+  selectedImageIds?: string[];
+}
+
+/** Multipart text fields that come with the sketch files (canvas JSON + PNG preview). */
+export class SaveSketchDto {
+  @ApiProperty()
+  @Type(() => Number)
+  @IsNumber({}, { message: 'مقاس الرسم غير صحيح' })
+  @Min(50, { message: 'مقاس الرسم غير صحيح' })
+  @Max(4000, { message: 'مقاس الرسم غير صحيح' })
+  width!: number;
+
+  @ApiProperty()
+  @Type(() => Number)
+  @IsNumber({}, { message: 'مقاس الرسم غير صحيح' })
+  @Min(50, { message: 'مقاس الرسم غير صحيح' })
+  @Max(4000, { message: 'مقاس الرسم غير صحيح' })
+  height!: number;
 }

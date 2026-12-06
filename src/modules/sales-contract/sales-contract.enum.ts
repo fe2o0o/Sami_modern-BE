@@ -54,5 +54,16 @@ export enum ContractEventAction {
   CREATED = 'created',
   UPDATED = 'updated',
   SPEC_SAVED = 'spec_saved',
+  DESIGN_SAVED = 'design_saved',
+  SKETCH_SAVED = 'sketch_saved',
+  CONFIRMED = 'confirmed',
+  REOPENED = 'reopened',
+  PRINTED = 'printed',
   CANCELLED = 'cancelled',
+}
+
+/** How an item is made: as the product's own images, or a customised design drawn in the sketch editor. */
+export enum ContractDesignMode {
+  STANDARD = 'standard',
+  CUSTOM = 'custom',
 }

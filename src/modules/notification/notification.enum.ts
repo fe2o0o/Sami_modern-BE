@@ -92,6 +92,7 @@ export enum NotificationType {
   CUSTODY_SETTLED = 'custody.settled',
   ATTENDANCE_PUNCH_REJECTED = 'attendance.punch_rejected',
   ATTENDANCE_PUNCH_REVIEWED = 'attendance.punch_reviewed',
+  ATTENDANCE_PUNCH_SUSPICIOUS = 'attendance.punch_suspicious',
   EMPLOYEE_STATUS_CHANGED = 'employee.status_changed',
 
   // ── Security ──

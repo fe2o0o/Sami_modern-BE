@@ -13,6 +13,7 @@ import { AttendanceDayStatus, PunchSource, PunchStatus, appFeaturesOf } from './
 import { addDays, cairoParts, cairoToUtc, cairoToday, monthRange } from './attendance-time.util';
 import { normalizeMobile, nowSeconds } from './employee-app-auth.service';
 import { maxAccuracyM } from './attendance-punch.service';
+import { cleanNetworks } from './attendance-network.util';
 import {
   AttendanceEmployeesQueryDto,
   BranchLocationDto,
@@ -149,6 +150,8 @@ export class AttendanceService {
         latitude: b.latitude === null ? null : Number(b.latitude),
         longitude: b.longitude === null ? null : Number(b.longitude),
         attendanceRadiusM: b.attendanceRadiusM,
+        attendanceNetworkMode: b.attendanceNetworkMode || 'off',
+        attendanceNetworks: b.attendanceNetworks ?? [],
       }));
   }
 
@@ -160,10 +163,23 @@ export class AttendanceService {
     const lat = dto.latitude === undefined ? b.latitude : dto.latitude;
     const lng = dto.longitude === undefined ? b.longitude : dto.longitude;
     if ((lat === null) !== (lng === null)) throw new BadRequestException('أدخل خط العرض وخط الطول معاً');
+    let networks: string[] | undefined;
+    if (dto.attendanceNetworks !== undefined) {
+      try {
+        networks = cleanNetworks(dto.attendanceNetworks);
+      } catch (e) {
+        throw new BadRequestException(`عنوان شبكة غير صحيح: ${(e as Error).message}`);
+      }
+    }
+    const mode = dto.attendanceNetworkMode ?? b.attendanceNetworkMode;
+    const finalNetworks = networks ?? b.attendanceNetworks ?? [];
+    if (mode !== 'off' && !finalNetworks.length) throw new BadRequestException('أضف عنوان شبكة واحد على الأقل قبل تفعيل فحص شبكة الفرع');
     await repo.update(branchId, {
       latitude: lat,
       longitude: lng,
       ...(dto.attendanceRadiusM !== undefined && { attendanceRadiusM: dto.attendanceRadiusM }),
+      ...(dto.attendanceNetworkMode !== undefined && { attendanceNetworkMode: dto.attendanceNetworkMode }),
+      ...(networks !== undefined && { attendanceNetworks: networks.length ? networks : null }),
     });
     return (await this.branchLocations(null)).find((x) => x.id === branchId);
   }
@@ -330,6 +346,7 @@ export class AttendanceService {
     if (q.branchId) qb.andWhere('p.branchId = :br', { br: q.branchId });
     if (q.status) qb.andWhere('p.status = :st', { st: q.status });
     if (q.source) qb.andWhere('p.source = :src', { src: q.source });
+    if (q.suspicious) qb.andWhere('p.suspicious = 1 AND p.flagReviewedAt IS NULL AND p.status = :acc', { acc: PunchStatus.ACCEPTED });
     if (q.search) qb.andWhere('(e.name LIKE :s OR e.code LIKE :s)', { s: `%${q.search}%` });
     qb.orderBy('p.punchedAt', 'DESC').skip(q.skip).take(q.perPage);
     const [items, total] = await qb.getManyAndCount();
@@ -401,6 +418,18 @@ export class AttendanceService {
     if (p.status === PunchStatus.VOIDED) throw new BadRequestException('البصمة ملغاة بالفعل');
     if (p.status === PunchStatus.REJECTED) throw new BadRequestException('البصمة مرفوضة أصلاً ولا تُحتسب');
     await repo.update(id, { status: PunchStatus.VOIDED, voidedAt: new Date(), voidedByUserId: userId ?? null, voidReason: dto.reason.trim() });
+    return repo.findOne({ where: { id } });
+  }
+
+  /** HR looked at a suspicious punch and keeps it (the flags stay for the record). */
+  async reviewFlag(id: string, userId: string | undefined, scope: BranchScope) {
+    const repo = this.dataSource.getRepository(AttendancePunch);
+    const p = await repo.findOne({ where: { id } });
+    if (!p) throw new NotFoundException('لم يتم العثور على البصمة');
+    const emp = await this.scopedEmployees(scope).andWhere('e.id = :id', { id: p.employeeId }).getOne();
+    if (!emp) throw new NotFoundException('لم يتم العثور على البصمة');
+    if (!p.suspicious) throw new BadRequestException('البصمة ليست مشبوهة');
+    await repo.update(id, { flagReviewedAt: new Date(), flagReviewedByUserId: userId ?? null });
     return repo.findOne({ where: { id } });
   }
 

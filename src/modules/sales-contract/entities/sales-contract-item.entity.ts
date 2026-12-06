@@ -2,6 +2,14 @@ import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../../../shared/entities/base.entity';
 import { numericTransformer } from '../../../shared/transformers/numeric.transformer';
 import { SalesContract } from './sales-contract.entity';
+import { ContractDesignMode } from '../sales-contract.enum';
+
+export interface ContractProductImage {
+  id: string;
+  url: string;
+  originalName: string | null;
+  isPrimary: boolean;
+}
 
 /**
  * One contracted product line: a quantity of ONE invoice line, with its own
@@ -28,6 +36,22 @@ export class SalesContractItem extends BaseEntity {
 
   @Column({ type: 'uuid' })
   productId!: string;
+
+  /** Invoice line type snapshot: stock | manufacturing (services are never contracted). */
+  @Column({ type: 'varchar', length: 20, default: 'manufacturing' })
+  lineType!: string;
+
+  /** standard = the product as in its images · custom = customised design (sketch). */
+  @Column({ type: 'varchar', length: 20, default: ContractDesignMode.STANDARD })
+  designMode!: ContractDesignMode;
+
+  /** The product's images at contract time (public product image URLs). */
+  @Column({ type: 'json', nullable: true })
+  productImages!: ContractProductImage[] | null;
+
+  /** Which of those images the customer approved for this item (standard design). */
+  @Column({ type: 'json', nullable: true })
+  selectedImageIds!: string[] | null;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   productCode!: string | null;

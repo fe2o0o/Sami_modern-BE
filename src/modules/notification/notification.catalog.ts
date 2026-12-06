@@ -284,6 +284,7 @@ export const NOTIFICATION_CATALOG: NotificationEventDef[] = [
   staffEvent(NotificationType.CUSTODY_POSTED, 'hr_custody', 'صرف عهدة', 'عند ترحيل عهدة لموظف — المبلغ والغرض', ['custody.post']),
   staffEvent(NotificationType.CUSTODY_SETTLED, 'hr_custody', 'تسوية عهدة', 'عند تسوية عهدة (رد نقدية أو مصروفات) — المتبقي عليها', ['custody.post']),
   // ── HR: attendance ──
+  staffEvent(NotificationType.ATTENDANCE_PUNCH_SUSPICIOUS, 'hr_attendance', 'بصمة مشبوهة (احتمال موقع وهمي)', 'عندما تُقبل بصمة لكن عليها علامات تلاعب: خارج شبكة الفرع، نفس الإحداثيات بالضبط، انتقال غير منطقي، أو جهاز مستخدم لموظف آخر', ['attendance.manage']),
   staffEvent(NotificationType.ATTENDANCE_PUNCH_REJECTED, 'hr_attendance', 'رفض بصمة من البوابة', 'عندما تُرفض بصمة حضور/انصراف لأن الموظف خارج نطاق الفرع أو دقة الموقع ضعيفة', ['attendance.manage']),
   {
     type: NotificationType.ATTENDANCE_PUNCH_REVIEWED,

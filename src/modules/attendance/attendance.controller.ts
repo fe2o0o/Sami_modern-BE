@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Ip, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { normalizeIp } from './attendance-network.util';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -97,6 +98,14 @@ export class AttendanceController {
     return this.svc.branchLocations(scope);
   }
 
+  /** The caller's public IP — HR opens this inside the branch to add the branch network. */
+  @Get('my-network')
+  @RequirePermissions('attendance.manage')
+  @ApiOperation({ summary: 'عنوان شبكتي الحالية (لإضافة شبكة الفرع)' })
+  myNetwork(@Ip() ip: string) {
+    return { ip: normalizeIp(ip) ?? ip };
+  }
+
   @Put('branch-locations/:branchId')
   @RequirePermissions('attendance.manage')
   @ResponseMessage('تم حفظ موقع الفرع')
@@ -150,6 +159,13 @@ export class AttendanceController {
   @ResponseMessage('تم إلغاء البصمة')
   voidPunch(@Param('id', ParseUUIDPipe) id: string, @Body() dto: VoidPunchDto, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: Scope) {
     return this.svc.voidPunch(id, dto, u?.userId, scope).then((r) => (this.notify.punchReviewed(id, 'voided', u?.userId), r));
+  }
+
+  @Post('punches/:id/review-flag')
+  @RequirePermissions('attendance.manage')
+  @ResponseMessage('تمت مراجعة البصمة')
+  reviewFlag(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthenticatedUser, @BranchScope() scope: Scope) {
+    return this.svc.reviewFlag(id, u?.userId, scope);
   }
 
   @Post('punches/:id/approve')

@@ -1,4 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { promises as fs } from 'fs';
+import { join, resolve, sep } from 'path';
+import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, In, Not } from 'typeorm';
 import { BranchScope, applyBranchScope, isWithinBranchScope } from '../../common/utils/branch-scope.util';
 import { businessToday } from '../../common/utils/business-date.util';
@@ -13,29 +16,45 @@ import { SalesReturnStatus } from '../sales-return/enums/sales-return.enum';
 import { ManufacturingOrder } from '../manufacturing/entities/manufacturing-order.entity';
 import { ManufacturingOrderStatus } from '../manufacturing/enums/manufacturing.enum';
 import { Product } from '../product/entities/product.entity';
+import { ProductImage } from '../product/entities/product-image.entity';
 import { ProductCategory } from '../product-category/entities/product-category.entity';
 import { Customer } from '../customer/entities/customer.entity';
 import { FiscalYear } from '../fiscal-year/entities/fiscal-year.entity';
 import { User } from '../user/entities/user.entity';
 import { SalesContract } from './entities/sales-contract.entity';
-import { SalesContractItem } from './entities/sales-contract-item.entity';
+import { ContractProductImage, SalesContractItem } from './entities/sales-contract-item.entity';
+import { SalesContractSketch } from './entities/sales-contract-sketch.entity';
 import { SalesContractItemVersion } from './entities/sales-contract-item-version.entity';
 import { SalesContractEvent } from './entities/sales-contract-event.entity';
 import { SpecTemplate } from './entities/spec-template.entity';
 import {
   CancelContractDto,
+  ReopenContractDto,
   ContractQueryDto,
   CreateContractDto,
+  SaveDesignDto,
+  SaveSketchDto,
   SaveSpecDto,
   UpdateContractDto,
 } from './dto/sales-contract.dto';
-import { ContractEventAction, ContractStatus, EDITABLE_STATUSES, SpecVersionStatus } from './sales-contract.enum';
+import { ContractDesignMode, ContractEventAction, ContractStatus, EDITABLE_STATUSES, SpecVersionStatus } from './sales-contract.enum';
 import { SpecFieldDef, cleanSpecValues, missingRequired, prefillFromInvoiceLine } from './spec-values.util';
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 const EPS = 1e-6;
 const STARTED = [ManufacturingOrderStatus.IN_PROGRESS, ManufacturingOrderStatus.PRODUCED, ManufacturingOrderStatus.DONE];
+
+/** PRIVATE storage for sketch previews — not under the public /uploads static folder. */
+export const CONTRACT_STORAGE_ROOT = join(process.cwd(), 'storage', 'contracts');
+export const MAX_SKETCH_BYTES = 8 * 1024 * 1024;
+const PUBLIC_UPLOADS = resolve(process.cwd(), 'uploads');
+
+export interface UploadedSketchFile {
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+}
 
 export interface ContractableLine {
   salesInvoiceItemId: string;
@@ -49,6 +68,8 @@ export interface ContractableLine {
   contractedQuantity: number;
   remainingQuantity: number;
   unitPrice: number;
+  lineType: string;
+  images: ContractProductImage[];
   dimensions: string | null;
   color: string | null;
   material: string | null;
@@ -184,13 +205,16 @@ export class SalesContractService {
   }
 
   private async contractableLinesOf(invoice: SalesInvoice, manager: EntityManager): Promise<ContractableLine[]> {
-    const lines = invoice.items.filter((i) => i.lineType === SalesLineType.MANUFACTURING);
+    // Every product on the invoice except services (stock and made-to-order lines).
+    const lines = invoice.items.filter((i) => i.lineType !== SalesLineType.SERVICE);
     const ids = lines.map((l) => l.id);
-    const [returned, contracted, orders, templates] = await Promise.all([
+    const productIds = [...new Set(lines.map((l) => l.productId))];
+    const [returned, contracted, orders, templates, images] = await Promise.all([
       this.returnedByLine(ids, manager),
       this.contractedByLine(ids, manager),
       this.ordersByLine(ids, manager),
-      this.defaultTemplates([...new Set(lines.map((l) => l.productId))], manager),
+      this.defaultTemplates(productIds, manager),
+      this.productImages(productIds, manager),
     ]);
     return lines.map((l) => {
       const ret = round3(returned.get(l.id) ?? 0);
@@ -207,6 +231,8 @@ export class SalesContractService {
         contractedQuantity: con,
         remainingQuantity: Math.max(0, round3(Number(l.quantity) - ret - con)),
         unitPrice: Number(l.unitPrice),
+        lineType: l.lineType ?? SalesLineType.STOCK,
+        images: images.get(l.productId) ?? [],
         dimensions: l.dimensions,
         color: l.color,
         material: l.material,
@@ -217,16 +243,37 @@ export class SalesContractService {
     });
   }
 
+  /** Product images per product: primary first, then display order. */
+  private async productImages(productIds: string[], manager: EntityManager): Promise<Map<string, ContractProductImage[]>> {
+    const out = new Map<string, ContractProductImage[]>();
+    if (!productIds.length) return out;
+    const rows = await manager.getRepository(ProductImage).find({
+      where: { productId: In(productIds) },
+      order: { isPrimary: 'DESC', displayOrder: 'ASC', createdAt: 'ASC' },
+    });
+    for (const r of rows) {
+      out.set(r.productId, [...(out.get(r.productId) ?? []), { id: r.id, url: r.url, originalName: r.originalName, isPrimary: r.isPrimary }]);
+    }
+    return out;
+  }
+
+  /** The invoice's active (non-cancelled) contract, if any — one contract covers the whole invoice. */
+  private async activeContractOf(invoiceId: string, manager: EntityManager): Promise<SalesContract | null> {
+    return manager.getRepository(SalesContract).findOne({ where: { salesInvoiceId: invoiceId, status: Not(ContractStatus.CANCELLED) } });
+  }
+
   /** What the creation wizard needs: the invoice header + its made-to-order lines and their remaining quantities. */
   async contractable(invoiceId: string, scope: BranchScope) {
     const manager = this.dataSource.manager;
     const invoice = await this.loadInvoice(invoiceId, scope, manager);
     const customer = await manager.getRepository(Customer).findOne({ where: { id: invoice.customerId }, withDeleted: true });
     const lines = await this.contractableLinesOf(invoice, manager);
+    const existing = await this.activeContractOf(invoice.id, manager);
     let blockedReason: string | null = null;
     if (invoice.status !== SalesInvoiceStatus.POSTED) blockedReason = 'العقد يُنشأ من فاتورة مُرحّلة فقط';
-    else if (!lines.length) blockedReason = 'لا توجد في الفاتورة أصناف تصنيع (تفصيل)';
-    else if (!lines.some((l) => l.remainingQuantity > EPS)) blockedReason = 'تم التعاقد على كل كميات أصناف التصنيع في هذه الفاتورة';
+    else if (existing) blockedReason = `للفاتورة عقد قائم بالفعل (${existing.contractNumber}) — ألغِه أولاً لإنشاء عقد جديد`;
+    else if (!lines.length) blockedReason = 'لا توجد في الفاتورة منتجات (غير الخدمات)';
+    else if (!lines.some((l) => l.remainingQuantity > EPS)) blockedReason = 'كل كميات منتجات هذه الفاتورة مُرتجعة';
     return {
       invoice: {
         id: invoice.id,
@@ -239,6 +286,7 @@ export class SalesContractService {
       },
       lines,
       blockedReason,
+      existingContractId: existing?.id ?? null,
     };
   }
 
@@ -251,21 +299,17 @@ export class SalesContractService {
       const invoice = await this.loadInvoice(dto.salesInvoiceId, scope, manager, true);
       if (invoice.status !== SalesInvoiceStatus.POSTED) throw new BadRequestException('العقد يُنشأ من فاتورة مُرحّلة فقط');
 
-      const lines = await this.contractableLinesOf(invoice, manager);
+      const existing = await this.activeContractOf(invoice.id, manager);
+      if (existing) throw new BadRequestException(`للفاتورة عقد قائم بالفعل (${existing.contractNumber}) — ألغِه أولاً لإنشاء عقد جديد`);
+
+      // The contract covers EVERY product line (not services) at its full remaining quantity.
+      const lines = (await this.contractableLinesOf(invoice, manager)).filter((l) => l.remainingQuantity > EPS);
+      if (!lines.length) throw new BadRequestException('لا توجد في الفاتورة منتجات (غير الخدمات)');
       const byId = new Map(lines.map((l) => [l.salesInvoiceItemId, l]));
-      const requested = new Map<string, number>();
-      for (const it of dto.items) {
-        const line = byId.get(it.salesInvoiceItemId);
-        if (!line) throw new BadRequestException('أحد الأصناف ليس صنف تصنيع في هذه الفاتورة');
-        requested.set(it.salesInvoiceItemId, round3((requested.get(it.salesInvoiceItemId) ?? 0) + it.quantity));
-      }
-      for (const [itemId, qty] of requested) {
-        const line = byId.get(itemId)!;
-        if (qty - line.remainingQuantity > EPS) {
-          throw new BadRequestException(
-            `كمية «${line.productName ?? ''}» (${qty}) أكبر من المتبقي للتعاقد (${line.remainingQuantity}) — الفاتورة ${line.quantity}، مُرتجع ${line.returnedQuantity}، في عقود أخرى ${line.contractedQuantity}`,
-          );
-        }
+      const settings = new Map<string, NonNullable<CreateContractDto['items']>[number]>();
+      for (const it of dto.items ?? []) {
+        if (!byId.has(it.salesInvoiceItemId)) throw new BadRequestException('أحد الأصناف ليس من منتجات هذه الفاتورة');
+        settings.set(it.salesInvoiceItemId, it);
       }
 
       const fiscalYear = await manager.getRepository(FiscalYear).findOne({ where: { id: invoice.fiscalYearId } });
@@ -295,9 +339,11 @@ export class SalesContractService {
 
       const invoiceLines = new Map(invoice.items.map((i) => [i.id, i]));
       let lineNumber = 0;
-      for (const it of dto.items) {
-        const src = invoiceLines.get(it.salesInvoiceItemId)!;
-        const templateId = it.templateId ?? byId.get(it.salesInvoiceItemId)!.defaultTemplateId;
+      for (const line of lines) {
+        const it = settings.get(line.salesInvoiceItemId) ?? { salesInvoiceItemId: line.salesInvoiceItemId };
+        const src = invoiceLines.get(line.salesInvoiceItemId)!;
+        const qty = line.remainingQuantity;
+        const templateId = it.templateId === undefined ? line.defaultTemplateId : it.templateId;
         const template = templateId ? await this.template(templateId, manager) : null;
         const fields = template ? this.snapshot(template) : [];
         const values = { ...prefillFromInvoiceLine(fields, src), ...cleanSpecValues(fields, it.values) };
@@ -307,13 +353,17 @@ export class SalesContractService {
             lineNumber: ++lineNumber,
             salesInvoiceItemId: src.id,
             productId: src.productId,
+            lineType: line.lineType,
+            designMode: it.designMode ?? ContractDesignMode.STANDARD,
+            productImages: line.images,
+            selectedImageIds: this.pickImages(line.images, it.selectedImageIds),
             productCode: src.productCode,
             productName: src.productName,
             unitName: src.unitName,
             description: it.description?.trim() || src.productName,
-            quantity: round3(it.quantity),
+            quantity: qty,
             unitPrice: Number(src.unitPrice),
-            lineNet: Number(src.quantity) ? round2((Number(src.netBeforeTax) * it.quantity) / Number(src.quantity)) : 0,
+            lineNet: Number(src.quantity) ? round2((Number(src.netBeforeTax) * qty) / Number(src.quantity)) : 0,
             templateId: template?.id ?? null,
           }),
         );
@@ -401,6 +451,13 @@ export class SalesContractService {
     const versionIds = items.flatMap((i) => [i.currentVersionId, i.approvedVersionId]).filter((v): v is string => !!v);
     const versions = versionIds.length ? await manager.getRepository(SalesContractItemVersion).find({ where: { id: In(versionIds) } }) : [];
     const vById = new Map(versions.map((v) => [v.id, v]));
+    const sketches = items.length
+      ? await manager.getRepository(SalesContractSketch).find({
+          where: { contractItemId: In(items.map((i) => i.id)) },
+          select: { id: true, contractItemId: true, revision: true, width: true, height: true, previewFile: true, updatedAt: true },
+        })
+      : [];
+    const sketchByItem = new Map(sketches.map((k) => [k.contractItemId, k]));
 
     const invoice = await manager.getRepository(SalesInvoice).findOne({ where: { id: contract.salesInvoiceId }, withDeleted: true });
     const lineIds = [...new Set(items.map((i) => i.salesInvoiceItemId))];
@@ -449,6 +506,12 @@ export class SalesContractService {
             }
           : null,
         manufacturingOrders: lineOrders.map((o) => ({ id: o.id, orderNumber: o.orderNumber, status: o.status, quantity: Number(o.quantity) })),
+        productImages: i.productImages ?? [],
+        selectedImageIds: i.selectedImageIds ?? [],
+        sketch: (() => {
+          const k = sketchByItem.get(i.id);
+          return k ? { revision: k.revision, width: k.width, height: k.height, hasPreview: !!k.previewFile, updatedAt: k.updatedAt } : null;
+        })(),
       };
     });
 
@@ -462,6 +525,9 @@ export class SalesContractService {
       cancelledByName: contract.cancelledBy ? users.get(contract.cancelledBy) ?? null : null,
       invoice: invoice ? { id: invoice.id, invoiceNumber: invoice.invoiceNumber, invoiceDate: invoice.invoiceDate, status: invoice.status, totalAmount: Number(invoice.totalAmount) } : null,
       editable: EDITABLE_STATUSES.includes(contract.status),
+      /** What still blocks «اعتماد العقد» (shown before the user tries). */
+      confirmBlockers: EDITABLE_STATUSES.includes(contract.status) ? await this.confirmBlockers(contract, manager) : [],
+      confirmedByName: contract.confirmedBy ? (await this.names('users', [contract.confirmedBy])).get(contract.confirmedBy) ?? null : null,
       items: itemRows,
       totals: {
         quantity: round3(itemRows.reduce((s, i) => s + Number(i.quantity), 0)),
@@ -522,12 +588,259 @@ export class SalesContractService {
     return this.findOne(id, scope);
   }
 
+  // ─────────────────────────────── design & sketch ───────────────────────────────
+
+  /** Keep only ids of the item's own images; none given → all of them. */
+  private pickImages(images: ContractProductImage[], ids: string[] | null | undefined): string[] {
+    if (ids === undefined || ids === null) return images.map((i) => i.id);
+    const own = new Set(images.map((i) => i.id));
+    return [...new Set(ids)].filter((x) => own.has(x));
+  }
+
+  private async lockedItem(id: string, itemId: string, scope: BranchScope, manager: EntityManager) {
+    const c = await manager.getRepository(SalesContract).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+    if (!c || !isWithinBranchScope(c.branchId, scope)) throw new NotFoundException('لم يتم العثور على العقد');
+    this.assertEditable(c);
+    const item = await manager.getRepository(SalesContractItem).findOne({ where: { id: itemId, contractId: id } });
+    if (!item) throw new NotFoundException('الصنف غير موجود في العقد');
+    return { c, item };
+  }
+
+  private async readItem(id: string, itemId: string, scope: BranchScope) {
+    await this.findEntity(id, scope);
+    const item = await this.dataSource.getRepository(SalesContractItem).findOne({ where: { id: itemId, contractId: id } });
+    if (!item) throw new NotFoundException('الصنف غير موجود في العقد');
+    return item;
+  }
+
+  /** «نفس صور المنتج» (which images) or «تصميم مخصص» (opens the sketch editor). */
+  async saveDesign(id: string, itemId: string, dto: SaveDesignDto, actorId: string | undefined, scope: BranchScope) {
+    await this.dataSource.transaction(async (manager) => {
+      const { item } = await this.lockedItem(id, itemId, scope, manager);
+      item.designMode = dto.designMode;
+      if (dto.selectedImageIds !== undefined) item.selectedImageIds = this.pickImages(item.productImages ?? [], dto.selectedImageIds);
+      await manager.save(item);
+      await manager.update(SalesContract, id, { updatedBy: actorId ?? null });
+      const label = dto.designMode === ContractDesignMode.CUSTOM ? 'تصميم مخصص' : 'نفس صور المنتج';
+      await this.event(manager, id, ContractEventAction.DESIGN_SAVED, actorId, { note: `${item.productName ?? ''}: ${label}` });
+    });
+    return this.findOne(id, scope);
+  }
+
+  async getSketch(id: string, itemId: string, scope: BranchScope) {
+    const item = await this.readItem(id, itemId, scope);
+    const k = await this.dataSource.getRepository(SalesContractSketch).findOne({ where: { contractItemId: item.id } });
+    return k ? { revision: k.revision, width: k.width, height: k.height, canvasJson: k.canvasJson, updatedAt: k.updatedAt } : null;
+  }
+
+  /** Save the canvas (JSON, re-editable) + its PNG preview. Only for a custom-design item of a draft contract. */
+  async saveSketch(
+    id: string,
+    itemId: string,
+    files: { canvas?: UploadedSketchFile; preview?: UploadedSketchFile },
+    dto: SaveSketchDto,
+    actorId: string | undefined,
+    scope: BranchScope,
+  ) {
+    const canvas = files.canvas;
+    const preview = files.preview;
+    if (!canvas?.buffer?.length) throw new BadRequestException('الرسم فارغ');
+    if (!preview?.buffer?.length || preview.mimetype !== 'image/png') throw new BadRequestException('معاينة الرسم يجب أن تكون صورة PNG');
+    // PNG signature — never trust the declared mime type alone.
+    if (!preview.buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+      throw new BadRequestException('معاينة الرسم يجب أن تكون صورة PNG');
+    }
+    const json = canvas.buffer.toString('utf8');
+    try {
+      const parsed = JSON.parse(json) as unknown;
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as { objects?: unknown }).objects)) throw new Error('shape');
+    } catch {
+      throw new BadRequestException('بيانات الرسم غير صحيحة');
+    }
+
+    let oldFile: string | null = null;
+    let newFile = '';
+    await this.dataSource.transaction(async (manager) => {
+      const { item } = await this.lockedItem(id, itemId, scope, manager);
+      if (item.designMode !== ContractDesignMode.CUSTOM) throw new BadRequestException('الرسم متاح للأصناف ذات التصميم المخصص فقط');
+      const repo = manager.getRepository(SalesContractSketch);
+      let k = await repo.findOne({ where: { contractItemId: item.id }, lock: { mode: 'pessimistic_write' } });
+      newFile = `sketch-${item.id}-${randomUUID()}.png`;
+      await this.writePrivate(id, newFile, preview.buffer);
+      if (k) {
+        oldFile = k.previewFile;
+        k.revision += 1;
+        k.canvasJson = json;
+        k.width = Math.round(dto.width);
+        k.height = Math.round(dto.height);
+        k.previewFile = newFile;
+        k.updatedBy = actorId ?? null;
+      } else {
+        k = repo.create({
+          contractItemId: item.id,
+          contractId: id,
+          revision: 1,
+          canvasJson: json,
+          width: Math.round(dto.width),
+          height: Math.round(dto.height),
+          previewFile: newFile,
+          createdBy: actorId ?? null,
+          updatedBy: actorId ?? null,
+        });
+      }
+      await repo.save(k);
+      await manager.update(SalesContract, id, { updatedBy: actorId ?? null });
+      await this.event(manager, id, ContractEventAction.SKETCH_SAVED, actorId, { note: `${item.productName ?? ''} (${k.revision})` });
+    }).catch(async (e) => {
+      if (newFile) await fs.unlink(join(CONTRACT_STORAGE_ROOT, id, newFile)).catch(() => undefined);
+      throw e;
+    });
+    if (oldFile) await fs.unlink(join(CONTRACT_STORAGE_ROOT, id, oldFile)).catch(() => undefined);
+    return this.getSketch(id, itemId, scope);
+  }
+
+  /** The sketch PNG preview (private file). */
+  async sketchPreview(id: string, itemId: string, scope: BranchScope) {
+    const item = await this.readItem(id, itemId, scope);
+    const k = await this.dataSource.getRepository(SalesContractSketch).findOne({ where: { contractItemId: item.id } });
+    if (!k?.previewFile) throw new NotFoundException('لا يوجد رسم لهذا الصنف');
+    const path = join(CONTRACT_STORAGE_ROOT, id, k.previewFile);
+    await fs.access(path).catch(() => {
+      throw new NotFoundException('ملف الرسم غير موجود');
+    });
+    return { path, mimeType: 'image/png', fileName: `${item.productName ?? 'sketch'}.png` };
+  }
+
+  /**
+   * One of the item's product images, streamed through the API (with CORS) so
+   * the sketch editor can draw on it and still export the canvas.
+   */
+  async itemImage(id: string, itemId: string, imageId: string, scope: BranchScope) {
+    const item = await this.readItem(id, itemId, scope);
+    const img = (item.productImages ?? []).find((i) => i.id === imageId);
+    if (!img) throw new NotFoundException('الصورة غير موجودة');
+    const path = resolve(process.cwd(), img.url.replace(/^\/+/, ''));
+    if (!path.startsWith(PUBLIC_UPLOADS + sep)) throw new NotFoundException('الصورة غير موجودة');
+    await fs.access(path).catch(() => {
+      throw new NotFoundException('ملف الصورة غير موجود');
+    });
+    const row = await this.dataSource.getRepository(ProductImage).findOne({ where: { id: imageId }, withDeleted: true });
+    return { path, mimeType: row?.mimeType ?? 'image/jpeg', fileName: img.originalName ?? 'image' };
+  }
+
+  private async writePrivate(contractId: string, name: string, buffer: Buffer): Promise<void> {
+    const dir = join(CONTRACT_STORAGE_ROOT, contractId);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(join(dir, name), buffer);
+  }
+
+  // ─────────────────────────────── workflow ───────────────────────────────
+
+  /** What still blocks confirming the contract (empty → it can be confirmed). */
+  private async confirmBlockers(c: SalesContract, manager: EntityManager): Promise<string[]> {
+    const out: string[] = [];
+    const invoice = await manager.getRepository(SalesInvoice).findOne({ where: { id: c.salesInvoiceId }, withDeleted: true });
+    if (!invoice || invoice.status !== SalesInvoiceStatus.POSTED) out.push('الفاتورة الأصلية غير مُرحّلة — لا يمكن اعتماد العقد');
+    const items = await manager.getRepository(SalesContractItem).find({ where: { contractId: c.id }, order: { lineNumber: 'ASC' } });
+    if (!items.length) out.push('العقد لا يحتوي على أصناف');
+    const vIds = items.map((i) => i.currentVersionId).filter((v): v is string => !!v);
+    const versions = vIds.length ? await manager.getRepository(SalesContractItemVersion).find({ where: { id: In(vIds) } }) : [];
+    const vById = new Map(versions.map((v) => [v.id, v]));
+    const sketches = items.length
+      ? await manager.getRepository(SalesContractSketch).find({ where: { contractItemId: In(items.map((i) => i.id)) }, select: { id: true, contractItemId: true } })
+      : [];
+    const sketched = new Set(sketches.map((k) => k.contractItemId));
+    for (const i of items) {
+      const v = i.currentVersionId ? vById.get(i.currentVersionId) : null;
+      const missing = v ? missingRequired(v.fields, v.values) : [];
+      if (missing.length) out.push(`«${i.productName ?? ''}»: أكمل المواصفات المطلوبة (${missing.map((f) => f.labelAr).join('، ')})`);
+      if (i.designMode === ContractDesignMode.CUSTOM && !sketched.has(i.id)) out.push(`«${i.productName ?? ''}»: التصميم مخصص ولم يُرسم بعد — افتح محرر الرسم واحفظ التصميم`);
+    }
+    return out;
+  }
+
+  /** Draft → confirmed: the specification of every item is approved (frozen) and the contract is final. */
+  async confirm(id: string, actorId: string | undefined, scope: BranchScope) {
+    await this.dataSource.transaction(async (manager) => {
+      const c = await manager.getRepository(SalesContract).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!c || !isWithinBranchScope(c.branchId, scope)) throw new NotFoundException('لم يتم العثور على العقد');
+      if (c.status === ContractStatus.CONFIRMED) throw new BadRequestException('العقد معتمد بالفعل');
+      if (!EDITABLE_STATUSES.includes(c.status)) throw new BadRequestException('لا يمكن اعتماد العقد في حالته الحالية');
+      const blockers = await this.confirmBlockers(c, manager);
+      if (blockers.length) throw new BadRequestException(blockers[0]);
+
+      const now = new Date();
+      const items = await manager.getRepository(SalesContractItem).find({ where: { contractId: id } });
+      for (const i of items) {
+        if (!i.currentVersionId) continue;
+        await manager.update(
+          SalesContractItemVersion,
+          { id: i.currentVersionId, status: SpecVersionStatus.DRAFT },
+          { status: SpecVersionStatus.APPROVED, approvedAt: now, approvedBy: actorId ?? null },
+        );
+        if (i.approvedVersionId && i.approvedVersionId !== i.currentVersionId) {
+          await manager.update(SalesContractItemVersion, { id: i.approvedVersionId }, { status: SpecVersionStatus.SUPERSEDED });
+        }
+        await manager.update(SalesContractItem, i.id, { approvedVersionId: i.currentVersionId });
+      }
+      await manager.update(SalesContract, id, { status: ContractStatus.CONFIRMED, confirmedAt: now, confirmedBy: actorId ?? null, updatedBy: actorId ?? null });
+      await this.event(manager, id, ContractEventAction.CONFIRMED, actorId, { fromStatus: c.status, toStatus: ContractStatus.CONFIRMED });
+    });
+    return this.findOne(id, scope);
+  }
+
+  /** Confirmed → draft for a change: each item gets a new draft spec version (the approved one is kept for history). */
+  async reopen(id: string, dto: ReopenContractDto, actorId: string | undefined, scope: BranchScope) {
+    await this.dataSource.transaction(async (manager) => {
+      const c = await manager.getRepository(SalesContract).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!c || !isWithinBranchScope(c.branchId, scope)) throw new NotFoundException('لم يتم العثور على العقد');
+      if (c.status !== ContractStatus.CONFIRMED) throw new BadRequestException('يمكن إعادة فتح العقود المعتمدة فقط');
+      const reason = dto.reason?.trim();
+      if (!reason) throw new BadRequestException('سبب إعادة الفتح مطلوب');
+      const vRepo = manager.getRepository(SalesContractItemVersion);
+      const items = await manager.getRepository(SalesContractItem).find({ where: { contractId: id } });
+      for (const i of items) {
+        const cur = i.currentVersionId ? await vRepo.findOne({ where: { id: i.currentVersionId } }) : null;
+        if (!cur || cur.status === SpecVersionStatus.DRAFT) continue;
+        const next = await vRepo.save(
+          vRepo.create({
+            contractItemId: i.id,
+            versionNo: cur.versionNo + 1,
+            status: SpecVersionStatus.DRAFT,
+            templateId: cur.templateId,
+            templateName: cur.templateName,
+            fields: cur.fields,
+            values: cur.values,
+            createdBy: actorId ?? null,
+          }),
+        );
+        await manager.update(SalesContractItem, i.id, { currentVersionId: next.id });
+      }
+      await manager.update(SalesContract, id, {
+        status: ContractStatus.DRAFT,
+        revision: (c.revision || 1) + 1,
+        confirmedAt: null,
+        confirmedBy: null,
+        updatedBy: actorId ?? null,
+      });
+      await this.event(manager, id, ContractEventAction.REOPENED, actorId, { fromStatus: c.status, toStatus: ContractStatus.DRAFT, note: reason });
+    });
+    return this.findOne(id, scope);
+  }
+
+  /** Log a print / PDF (no file is stored — the browser renders it). */
+  async printed(id: string, actorId: string | undefined, scope: BranchScope) {
+    const c = await this.findEntity(id, scope);
+    await this.event(this.dataSource.manager, c.id, ContractEventAction.PRINTED, actorId, { note: `rev ${c.revision}` });
+    return { ok: true };
+  }
+
   async cancel(id: string, dto: CancelContractDto, actorId: string | undefined, scope: BranchScope) {
     await this.dataSource.transaction(async (manager) => {
       const c = await manager.getRepository(SalesContract).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!c || !isWithinBranchScope(c.branchId, scope)) throw new NotFoundException('لم يتم العثور على العقد');
       if (c.status === ContractStatus.CANCELLED) throw new BadRequestException('العقد ملغى بالفعل');
-      if (c.status === ContractStatus.CONFIRMED) throw new BadRequestException('العقد المؤكَّد يُلغى بطلب إلغاء');
+      if (c.status === ContractStatus.CONFIRMED) throw new BadRequestException('العقد معتمد — أعد فتحه للتعديل أولاً ثم ألغِه');
       const reason = dto.reason?.trim();
       if (!reason) throw new BadRequestException('سبب الإلغاء مطلوب');
       await manager.update(SalesContract, id, {

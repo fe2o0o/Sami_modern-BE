@@ -10,6 +10,15 @@ export enum PunchSource {
   DEVICE = 'device',
 }
 
+/** Branch network check for app check-ins. */
+export enum AttendanceNetworkMode {
+  OFF = 'off',
+  /** Accept, but mark the punch suspicious when the phone is not on the branch network. */
+  FLAG = 'flag',
+  /** Refuse the punch unless the phone is on the branch network. */
+  REQUIRE = 'require',
+}
+
 export enum PunchStatus {
   ACCEPTED = 'accepted',
   /** Outside every branch / weak GPS — kept so HR can review the attempt. */

@@ -52,6 +52,17 @@ export class Branch extends BaseEntity {
   @Column({ type: 'int', default: 100 })
   attendanceRadiusM!: number;
 
+  /**
+   * Branch network check for app check-ins: off · flag (accept, mark suspicious
+   * when not on the branch network) · require (refuse when not on it).
+   */
+  @Column({ type: 'varchar', length: 10, default: 'off' })
+  attendanceNetworkMode!: string;
+
+  /** Public IPs / CIDR ranges of the branch internet line(s). */
+  @Column({ type: 'json', nullable: true })
+  attendanceNetworks!: string[] | null;
+
   @Column({ type: 'boolean', default: false })
   isMain!: boolean;
 
