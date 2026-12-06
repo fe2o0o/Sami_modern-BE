@@ -4,6 +4,7 @@ import { Company } from '../../modules/company/entities/company.entity';
 import { Warehouse } from '../../modules/warehouse/entities/warehouse.entity';
 import { WarehouseType } from '../../modules/warehouse/enums/warehouse-type.enum';
 import { Seeder } from './seeder.interface';
+import { seedConfig } from './seed.config';
 
 /**
  * Ensures a Main Branch exists for the company AND that it has a default
@@ -35,7 +36,7 @@ export class BranchSeeder implements Seeder {
           companyId: company.id,
           isMain: true,
           isActive: true,
-          country: 'مصر',
+          country: seedConfig.country(),
         }),
       );
     }

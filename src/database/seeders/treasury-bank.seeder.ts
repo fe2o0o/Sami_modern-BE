@@ -4,6 +4,7 @@ import { AccountingSetting } from '../../modules/accounting-setting/entities/acc
 import { Treasury } from '../../modules/treasury/entities/treasury.entity';
 import { BankAccount } from '../../modules/bank-account/entities/bank-account.entity';
 import { Seeder } from './seeder.interface';
+import { seedConfig } from './seed.config';
 
 /**
  * Provisions a default treasury (cashbox) and a default bank account for the
@@ -54,7 +55,7 @@ export class TreasuryBankSeeder implements Seeder {
           accountName: 'الحساب الرئيسي',
           branches: [branch],
           accountId: settings.defaultBankAccountId,
-          currencyCode: 'EGP',
+          currencyCode: seedConfig.currency(),
           isActive: true,
         }),
       );

@@ -1,8 +1,8 @@
-// PM2 process definition for the Sami Modern backend.
+// PM2 process definition for the FAMRIX backend.
 //
-// The SERVER owns the environment: every checkout (production site, QC site)
-// has its own `.env`, and `NODE_ENV` inside it says which one this is.
-// PM2 only mirrors that value so the app name follows the environment:
+// The SERVER owns the environment: every checkout (production site, QC site,
+// per client) has its own `.env`. The app name is `PM2_APP_NAME` from it
+// (e.g. mobrix-be / mobrix-qc); without it, the Sami names by NODE_ENV:
 //   NODE_ENV=production -> sami-modern-be   (api.samymodern.io,    branch `main`)
 //   NODE_ENV=qc         -> sami-modern-qc   (api-qc.samymodern.io, branch `QC`)
 // Secrets and PORT stay in `.env` (loaded by @nestjs/config at startup).
@@ -14,7 +14,7 @@ const nodeEnv = (parsed && parsed.NODE_ENV) || 'production';
 module.exports = {
   apps: [
     {
-      name: nodeEnv === 'qc' ? 'sami-modern-qc' : 'sami-modern-be',
+      name: (parsed && parsed.PM2_APP_NAME) || (nodeEnv === 'qc' ? 'sami-modern-qc' : 'sami-modern-be'),
       script: 'dist/main.js',
       cwd: __dirname,
       exec_mode: 'fork',

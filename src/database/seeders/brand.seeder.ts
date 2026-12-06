@@ -1,8 +1,9 @@
 import { DataSource } from 'typeorm';
 import { Brand } from '../../modules/brand/entities/brand.entity';
 import { Seeder } from './seeder.interface';
+import { seedConfig } from './seed.config';
 
-/** Seeds a set of furniture brands. Idempotent by code. */
+/** Demo furniture brands — only with SEED_DEMO_DATA=true. Idempotent by code. */
 export class BrandSeeder implements Seeder {
   readonly name = 'BrandSeeder';
 
@@ -15,6 +16,7 @@ export class BrandSeeder implements Seeder {
   ];
 
   async run(dataSource: DataSource): Promise<void> {
+    if (!seedConfig.demoData()) return;
     const repo = dataSource.getRepository(Brand);
     for (const brand of this.brands) {
       const exists = await repo.findOne({ where: { code: brand.code } });

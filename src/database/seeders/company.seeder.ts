@@ -1,6 +1,7 @@
 import { DataSource } from 'typeorm';
 import { Company } from '../../modules/company/entities/company.entity';
 import { Seeder } from './seeder.interface';
+import { seedConfig } from './seed.config';
 
 /**
  * Ensures the single company record exists (idempotent).
@@ -16,16 +17,10 @@ export class CompanySeeder implements Seeder {
       return;
     }
 
+    // The client's company comes from .env (SEED_COMPANY_*).
     const company = repo.create({
-      code: 'SAMI-001',
-      name: 'سامي للأثاث',
-      nameEn: 'Sami Furniture',
-      legalName: 'شركة سامي للأثاث',
-      currency: 'EGP',
-      language: 'ar',
-      timezone: 'Africa/Cairo',
+      ...seedConfig.company(),
       fiscalYearStart: '01-01',
-      country: 'مصر',
       isActive: true,
     });
 

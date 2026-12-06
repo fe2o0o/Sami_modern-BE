@@ -42,6 +42,30 @@ pm2 logs sami-modern-qc --lines 20
 ```
 Production keeps its existing checkout (branch `main`) and `.env` untouched; deploy with `./deploy.sh`.
 
+### Another client on its own server (e.g. mobrix)
+Each client has its own branches (`mobrix-qc` → QC site, `mobrix-prod` → production site), its own
+server, database, `.env` and PM2 app. Nothing client-specific is in the code: the company and the
+first admin come from `SEED_*` in `.env`, the PM2 name from `PM2_APP_NAME`.
+```bash
+# MySQL (QC name MUST contain "qc"; production name must NOT contain qc/test/dev/staging)
+CREATE DATABASE mobrix_qc CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'mobrix_qc'@'127.0.0.1' IDENTIFIED BY '<password>';
+GRANT ALL PRIVILEGES ON mobrix_qc.* TO 'mobrix_qc'@'127.0.0.1'; FLUSH PRIVILEGES;
+
+git clone -b mobrix-qc <repo-url> . && cp .env.example .env && nano .env
+#   NODE_ENV=qc  PORT=...  DB_*=mobrix_qc  CORS_ORIGINS=<mobrix qc UI>,<mobrix qc employee portal>
+#   NEW JWT_SECRET / JWT_REFRESH_SECRET (never copy another client's)
+#   PM2_APP_NAME=mobrix-qc   DEPLOY_BRANCH=mobrix-qc
+#   SEED_COMPANY_CODE / SEED_COMPANY_NAME / SEED_COMPANY_NAME_EN / SEED_CURRENCY / SEED_ADMIN_EMAIL
+#   SEED_ADMIN_PASSWORD empty → a random one is printed once by the seed
+chmod +x deploy.sh && ./deploy.sh --seed   # first time: build + all migrations + seed + pm2 start
+#   → copy the "temporary password" line from the output, log in, change it
+./deploy.sh                                # every later deploy (no --seed)
+```
+Production is the same with `-b mobrix-prod`, `NODE_ENV=production`, `PM2_APP_NAME=mobrix-be`,
+`DEPLOY_BRANCH=mobrix-prod` and its own database/secrets. Upload the company logo from the company
+settings screen (the Sami logo migration only touches company `SAMI-001`).
+
 ## Frontend
 `angular.json` configurations swap `src/env/dev.env.ts` for `qc.env.ts` / `prod.env.ts`
 (public values only: API URL, labels, currency — never secrets).
