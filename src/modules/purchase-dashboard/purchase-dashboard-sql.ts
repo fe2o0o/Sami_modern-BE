@@ -20,7 +20,7 @@ export const SUPPLIER_TXN_BRANCH = 'COALESCE(spi.branch_id, spr.branch_id, v.bra
  * vouchers — the movements the Financial Center counts as settled.
  * Amount paid = debit − credit. Cash purchases never reach this ledger.
  */
-export const IS_SUPPLIER_PAYMENT = `(t.type = 'payment' OR (t.type = 'reversal' AND t.source_type IN ('receipt_voucher','payment_voucher')))`;
+export const IS_SUPPLIER_PAYMENT = `(t.type IN ('payment','receipt') OR (t.type = 'reversal' AND t.source_type IN ('receipt_voucher','payment_voucher')))`;
 
 export const POSTED_PURCHASE = `pi.deleted_at IS NULL AND pi.status = 'posted'`;
 export const POSTED_PURCHASE_RETURN = `pr.deleted_at IS NULL AND pr.status = 'posted'`;

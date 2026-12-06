@@ -1,4 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AiService } from './ai.service';
 import { AiConversationService } from './ai-conversation.service';
@@ -8,9 +17,13 @@ import { BranchScope } from '../auth/decorators/branch-scope.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/jwt-payload.interface';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { AiExecutionContext } from './types/ai.types';
+import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
+
+/** Opens the AI assistant (chat + the user's own conversations). */
+export const AI_ASSISTANT = 'ai_assistant.view';
 
 /**
- * AI ERP Assistant. Any authenticated user may chat; each tool the assistant
+ * AI ERP Assistant. Needs `ai_assistant.view`; each tool the assistant
  * calls re-enforces its own permission and the caller's branch scope, so the
  * assistant can never read data the user isn't allowed to see. Conversation
  * threads are private to the user who created them.
@@ -18,6 +31,7 @@ import { AiExecutionContext } from './types/ai.types';
 @ApiTags('AI Assistant')
 @ApiBearerAuth('access-token')
 @Controller('ai')
+@RequirePermissions(AI_ASSISTANT)
 export class AiController {
   constructor(
     private readonly ai: AiService,

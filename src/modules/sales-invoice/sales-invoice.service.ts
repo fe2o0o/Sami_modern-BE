@@ -53,7 +53,8 @@ export interface SalesInvoiceListItem {
   customerId: string;
   customerName: string | null;
   warehouseId: string | null;
-  warehouseName: string | null;
+  warehouseName: string | null;
+
   branchId: string | null;
   branchName: string | null;
   taxableAmount: number;
@@ -394,7 +395,8 @@ export class SalesInvoiceService {
         `SELECT COALESCE(SUM(
            CASE
              WHEN ct.type = 'receipt' THEN ct.credit
-             WHEN ct.type = 'reversal' AND ct.source_type IN ('receipt_voucher', 'sales_invoice') THEN -ct.debit
+             WHEN ct.type = 'payment' THEN -ct.debit
+             WHEN ct.type = 'reversal' AND ct.source_type IN ('receipt_voucher', 'payment_voucher', 'sales_invoice') THEN -ct.debit
              WHEN ct.type IN ('adjustment', 'reversal') AND (
                EXISTS (SELECT 1 FROM treasury_transactions tt WHERE tt.source_id = ct.source_id AND tt.deleted_at IS NULL)
                OR EXISTS (SELECT 1 FROM bank_transactions bt WHERE bt.source_id = ct.source_id AND bt.deleted_at IS NULL)

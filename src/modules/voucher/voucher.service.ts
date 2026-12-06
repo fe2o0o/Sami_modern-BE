@@ -37,6 +37,9 @@ export interface VoucherListItem {
   partyName: string | null;
   paymentMethod: VoucherPaymentMethod;
   accountName: string | null;
+  /** DIRECT only — the other party (supplier on a receipt, customer on a payment). */
+  counterpartyId: string | null;
+  counterpartyName: string | null;
   amount: number;
   status: VoucherStatus;
   reference: string | null;
@@ -78,6 +81,7 @@ export class VoucherService {
   ): Promise<Voucher> {
     const ref = await this.resolvePartyRef(dto.type, dto);
     await this.assertMethod(dto.paymentMethod, dto.treasuryId ?? null, dto.bankAccountId ?? null);
+    const counter = await this.resolveCounterparty(dto.type, ref.partyType, dto.paymentMethod, dto.counterpartyId ?? null);
     await this.assertPeriod(dto.fiscalYearId, dto.accountingPeriodId);
 
     const voucher = this.voucherRepository.create({
@@ -91,6 +95,8 @@ export class VoucherService {
       paymentMethod: dto.paymentMethod,
       treasuryId: dto.paymentMethod === VoucherPaymentMethod.TREASURY ? dto.treasuryId ?? null : null,
       bankAccountId: dto.paymentMethod === VoucherPaymentMethod.BANK ? dto.bankAccountId ?? null : null,
+      counterpartyId: counter.id,
+      counterpartyName: counter.name,
       amount: dto.amount,
       fiscalYearId: dto.fiscalYearId,
       accountingPeriodId: dto.accountingPeriodId,
@@ -137,6 +143,7 @@ export class VoucherService {
       voucher.paymentMethod = dto.paymentMethod;
       voucher.treasuryId = dto.paymentMethod === VoucherPaymentMethod.TREASURY ? dto.treasuryId ?? null : null;
       voucher.bankAccountId = dto.paymentMethod === VoucherPaymentMethod.BANK ? dto.bankAccountId ?? null : null;
+      voucher.counterpartyId = dto.paymentMethod === VoucherPaymentMethod.DIRECT ? dto.counterpartyId ?? null : null;
     } else {
       if (dto.treasuryId !== undefined && voucher.paymentMethod === VoucherPaymentMethod.TREASURY) {
         voucher.treasuryId = dto.treasuryId ?? null;
@@ -144,8 +151,14 @@ export class VoucherService {
       if (dto.bankAccountId !== undefined && voucher.paymentMethod === VoucherPaymentMethod.BANK) {
         voucher.bankAccountId = dto.bankAccountId ?? null;
       }
+      if (dto.counterpartyId !== undefined && voucher.paymentMethod === VoucherPaymentMethod.DIRECT) {
+        voucher.counterpartyId = dto.counterpartyId ?? null;
+      }
     }
     await this.assertMethod(voucher.paymentMethod, voucher.treasuryId, voucher.bankAccountId);
+    const counter = await this.resolveCounterparty(voucher.type, voucher.partyType, voucher.paymentMethod, voucher.counterpartyId);
+    voucher.counterpartyId = counter.id;
+    voucher.counterpartyName = counter.name;
     await this.assertPeriod(voucher.fiscalYearId, voucher.accountingPeriodId);
 
     voucher.updatedBy = actorId ?? null;
@@ -179,7 +192,8 @@ export class VoucherService {
       );
     }
     if (query.type) qb.andWhere('v.type = :t', { t: query.type });
-    if (query.partyId) qb.andWhere('v.partyId = :pid', { pid: query.partyId });
+    // A direct transfer belongs to both parties' lists.
+    if (query.partyId) qb.andWhere('(v.partyId = :pid OR v.counterpartyId = :pid)', { pid: query.partyId });
     if (query.paymentMethod) qb.andWhere('v.paymentMethod = :pm', { pm: query.paymentMethod });
     if (query.status) qb.andWhere('v.status = :st', { st: query.status });
     if (query.fiscalYearId) qb.andWhere('v.fiscalYearId = :fy', { fy: query.fiscalYearId });
@@ -201,8 +215,12 @@ export class VoucherService {
       .addSelect(`SUM(CASE WHEN v.status = 'reversed' THEN 1 ELSE 0 END)`, 'voided')
       .addSelect(`SUM(CASE WHEN v.status = :basis AND v.type = 'receipt' THEN 1 ELSE 0 END)`, 'receiptCnt')
       .addSelect(`SUM(CASE WHEN v.status = :basis AND v.type = 'payment' THEN 1 ELSE 0 END)`, 'paymentCnt')
-      .addSelect(sumWhere(`v.type = 'receipt'`), 'receipts')
-      .addSelect(sumWhere(`v.type = 'payment'`), 'payments')
+      // Receipts / payments are cash movements; a direct transfer never touched
+      // the treasury or bank, so it is reported on its own.
+      .addSelect(sumWhere(`v.type = 'receipt' AND v.paymentMethod <> 'direct'`), 'receipts')
+      .addSelect(sumWhere(`v.type = 'payment' AND v.paymentMethod <> 'direct'`), 'payments')
+      .addSelect(sumWhere(`v.paymentMethod = 'direct'`), 'direct')
+      .addSelect(`SUM(CASE WHEN v.status = :basis AND v.paymentMethod = 'direct' THEN 1 ELSE 0 END)`, 'directCnt')
       .addSelect(sumWhere(`v.type = 'receipt' AND v.paymentMethod = 'treasury'`), 'treasuryIn')
       .addSelect(sumWhere(`v.type = 'payment' AND v.paymentMethod = 'treasury'`), 'treasuryOut')
       .addSelect(sumWhere(`v.type = 'receipt' AND v.paymentMethod = 'bank'`), 'bankIn')
@@ -234,6 +252,8 @@ export class VoucherService {
       bankReceipts: bankIn,
       bankPayments: bankOut,
       bankNet: r2(bankIn - bankOut),
+      directCount: n('directCnt'),
+      directAmount: r2(n('direct')),
     };
   }
 
@@ -258,6 +278,8 @@ export class VoucherService {
       partyName: v.partyName,
       paymentMethod: v.paymentMethod,
       accountName: accountNames.get(v.id) ?? null,
+      counterpartyId: v.counterpartyId,
+      counterpartyName: v.counterpartyName,
       amount: v.amount,
       status: v.status,
       reference: v.reference,
@@ -286,7 +308,7 @@ export class VoucherService {
     ]);
     return {
       ...v,
-      accountName: treasury?.name ?? (bank ? `${bank.bankName} - ${bank.accountName}` : null),
+      accountName: treasury?.name ?? (bank ? `${bank.bankName} - ${bank.accountName}` : v.counterpartyName),
       branchName: branch?.name ?? null,
       fiscalYearName: fiscalYear?.name ?? null,
       accountingPeriodName: period?.name ?? null,
@@ -313,8 +335,8 @@ export class VoucherService {
   /**
    * Resolve + validate the voucher's counterpart. Defaults partyType from the
    * voucher type (receipt→customer, payment→supplier). For ACCOUNT it validates
-   * a postable GL account; for CUSTOMER/SUPPLIER it validates the party matches
-   * the voucher type.
+   * a postable GL account; a customer or supplier works on either voucher type
+   * (receipt from a supplier / payment to a customer = refunds).
    */
   private async resolvePartyRef(
     type: VoucherType,
@@ -333,20 +355,14 @@ export class VoucherService {
       return { partyType, partyId: null, accountId: acc.id, partyName: `${acc.accountCode} - ${acc.accountNameAr}` };
     }
 
-    if (partyType === VoucherPartyType.CUSTOMER && type !== VoucherType.RECEIPT) {
-      throw new BadRequestException('العميل يُستخدم في سند القبض فقط');
-    }
-    if (partyType === VoucherPartyType.SUPPLIER && type !== VoucherType.PAYMENT) {
-      throw new BadRequestException('المورّد يُستخدم في سند الصرف فقط');
-    }
     if (!dto.partyId) throw new BadRequestException('يجب اختيار الطرف');
-    const partyName = await this.assertParty(type, dto.partyId);
+    const partyName = await this.assertParty(partyType, dto.partyId);
     return { partyType, partyId: dto.partyId, accountId: null, partyName };
   }
 
-  /** Validate the party exists for the voucher type; return its name. */
-  private async assertParty(type: VoucherType, partyId: string): Promise<string> {
-    if (type === VoucherType.RECEIPT) {
+  /** Validate the customer / supplier exists; return its name. */
+  private async assertParty(partyType: VoucherPartyType, partyId: string): Promise<string> {
+    if (partyType === VoucherPartyType.CUSTOMER) {
       const c = await this.customerRepository.findOne({ where: { id: partyId } });
       if (!c) throw new NotFoundException('العميل غير موجود');
       return c.name;
@@ -356,11 +372,32 @@ export class VoucherService {
     return s.name;
   }
 
+  /**
+   * DIRECT: a receipt from a customer who paid a supplier straight away — the
+   * counterparty is that supplier. Other methods: none.
+   */
+  private async resolveCounterparty(
+    type: VoucherType,
+    partyType: VoucherPartyType,
+    method: VoucherPaymentMethod,
+    counterpartyId: string | null,
+  ): Promise<{ id: string | null; name: string | null }> {
+    if (method !== VoucherPaymentMethod.DIRECT) return { id: null, name: null };
+    if (type !== VoucherType.RECEIPT || partyType !== VoucherPartyType.CUSTOMER) {
+      throw new BadRequestException('التحويل المباشر يكون في سند قبض من عميل فقط');
+    }
+    if (!counterpartyId) throw new BadRequestException('يجب اختيار المورّد المحوَّل إليه');
+    const s = await this.supplierRepository.findOne({ where: { id: counterpartyId } });
+    if (!s) throw new NotFoundException('المورّد غير موجود');
+    return { id: s.id, name: s.name };
+  }
+
   private async assertMethod(
     method: VoucherPaymentMethod,
     treasuryId: string | null,
     bankAccountId: string | null,
   ): Promise<void> {
+    if (method === VoucherPaymentMethod.DIRECT) return;
     if (method === VoucherPaymentMethod.TREASURY) {
       if (!treasuryId) throw new BadRequestException('يجب اختيار الخزينة');
       const t = await this.treasuryRepository.findOne({ where: { id: treasuryId } });
@@ -393,6 +430,7 @@ export class VoucherService {
     for (const v of items) {
       if (v.treasuryId) result.set(v.id, tById.get(v.treasuryId) ?? '');
       else if (v.bankAccountId) result.set(v.id, bById.get(v.bankAccountId) ?? '');
+      else if (v.counterpartyName) result.set(v.id, v.counterpartyName);
     }
     return result;
   }

@@ -26,7 +26,7 @@ export class CreateVoucherDto {
   @IsEnum(VoucherPartyType, { message: 'نوع الطرف غير صحيح' })
   partyType?: VoucherPartyType;
 
-  @ApiPropertyOptional({ format: 'uuid', description: 'العميل (قبض) أو المورّد (صرف) — عند اختيار طرف' })
+  @ApiPropertyOptional({ format: 'uuid', description: 'العميل أو المورّد حسب نوع الطرف' })
   @ValidateIf((o) => o.partyType !== VoucherPartyType.ACCOUNT)
   @IsUUID('4', { message: 'يجب اختيار الطرف' })
   partyId?: string | null;
@@ -49,6 +49,11 @@ export class CreateVoucherDto {
   @ValidateIf((o) => o.paymentMethod === VoucherPaymentMethod.BANK)
   @IsUUID('4', { message: 'يجب اختيار الحساب البنكي' })
   bankAccountId?: string | null;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'تحويل مباشر (سند قبض من عميل): المورّد الذي استلم المبلغ' })
+  @ValidateIf((o) => o.paymentMethod === VoucherPaymentMethod.DIRECT)
+  @IsUUID('4', { message: 'يجب اختيار الطرف الآخر للتحويل المباشر' })
+  counterpartyId?: string | null;
 
   @ApiProperty({ minimum: 0.01 })
   @IsNumber({}, { message: 'المبلغ يجب أن يكون رقماً' })

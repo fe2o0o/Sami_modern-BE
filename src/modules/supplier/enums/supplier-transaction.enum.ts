@@ -11,6 +11,8 @@ export enum SupplierTransactionType {
   ADJUSTMENT = 'adjustment',
   REVERSAL = 'reversal',
   MANUFACTURING_FEE = 'manufacturing_fee',
+  /** Money received FROM the supplier by a receipt voucher (e.g. a refund). */
+  RECEIPT = 'receipt',
 }
 
 export const SUPPLIER_TRANSACTION_TYPE_LABELS: Record<
@@ -24,4 +26,5 @@ export const SUPPLIER_TRANSACTION_TYPE_LABELS: Record<
   [SupplierTransactionType.ADJUSTMENT]: 'تسوية',
   [SupplierTransactionType.REVERSAL]: 'عكس قيد',
   [SupplierTransactionType.MANUFACTURING_FEE]: 'رسوم تصنيع',
+  [SupplierTransactionType.RECEIPT]: 'سند قبض',
 };

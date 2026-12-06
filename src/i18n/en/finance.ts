@@ -315,4 +315,12 @@ export const finance: Record<string, string> = {
   "حساب أجور التصنيع المستحقة للعمال": "Manufacturing wages payable account",
   "أجور التصنيع للعمال": "Workers’ manufacturing wages",
   "صرف أجور تصنيع": "Manufacturing wage payment",
+  'تحويل مباشر (عميل ← مورّد)': 'Direct transfer (customer → supplier)',
+  'التحويل المباشر يكون بين عميل ومورّد فقط': 'A direct transfer must be between a customer and a supplier',
+  'يجب اختيار المورّد المحوَّل إليه': 'Select the supplier who was paid',
+  'يجب اختيار العميل المحوِّل': 'Select the customer who paid',
+  'يجب اختيار الطرف الآخر للتحويل المباشر': 'Select the other party of the direct transfer',
+  'التحويل المباشر يحتاج عميلاً ومورّداً': 'A direct transfer needs a customer and a supplier',
+  'تحويل مباشر {number} — من العميل {customer} إلى المورّد {supplier}': 'Direct transfer {number} — from customer {customer} to supplier {supplier}',
+  'التحويل المباشر يكون في سند قبض من عميل فقط': 'A direct transfer is only for a receipt from a customer',
 };

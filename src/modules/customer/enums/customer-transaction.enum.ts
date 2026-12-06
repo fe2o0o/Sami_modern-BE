@@ -10,6 +10,8 @@ export enum CustomerTransactionType {
   RECEIPT = 'receipt',
   ADJUSTMENT = 'adjustment',
   REVERSAL = 'reversal',
+  /** Money paid OUT to the customer by a payment voucher (e.g. a refund). */
+  PAYMENT = 'payment',
 }
 
 export const CUSTOMER_TRANSACTION_TYPE_LABELS: Record<
@@ -22,4 +24,5 @@ export const CUSTOMER_TRANSACTION_TYPE_LABELS: Record<
   [CustomerTransactionType.RECEIPT]: 'سند قبض',
   [CustomerTransactionType.ADJUSTMENT]: 'تسوية',
   [CustomerTransactionType.REVERSAL]: 'عكس قيد',
+  [CustomerTransactionType.PAYMENT]: 'سند صرف',
 };

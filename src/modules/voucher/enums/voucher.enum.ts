@@ -8,16 +8,21 @@ export enum VoucherType {
   PAYMENT = 'payment',
 }
 
-/** How the money moves — through a cash treasury or a bank account. */
+/**
+ * How the money moves — through a cash treasury or a bank account, or DIRECT:
+ * the customer paid the supplier straight away (no treasury/bank). A DIRECT
+ * voucher is a receipt for the customer AND a payment for the supplier.
+ */
 export enum VoucherPaymentMethod {
   TREASURY = 'treasury',
   BANK = 'bank',
+  DIRECT = 'direct',
 }
 
 /**
- * Who/what the cash moves against:
- * CUSTOMER → a customer subledger (receipt only).
- * SUPPLIER → a supplier subledger (payment only).
+ * Who/what the cash moves against (any party on either voucher type):
+ * CUSTOMER → a customer subledger (receipt = collection, payment = refund to them).
+ * SUPPLIER → a supplier subledger (payment = settlement, receipt = refund from them).
  * ACCOUNT  → a GL account directly (e.g. an expense like electricity/commissions,
  *            or other income) — no party subledger movement.
  */
@@ -46,6 +51,7 @@ export const VOUCHER_TYPE_LABELS: Record<VoucherType, string> = {
 export const VOUCHER_PAYMENT_METHOD_LABELS: Record<VoucherPaymentMethod, string> = {
   [VoucherPaymentMethod.TREASURY]: 'خزينة',
   [VoucherPaymentMethod.BANK]: 'بنك',
+  [VoucherPaymentMethod.DIRECT]: 'تحويل مباشر (عميل ← مورّد)',
 };
 
 export const VOUCHER_STATUS_LABELS: Record<VoucherStatus, string> = {

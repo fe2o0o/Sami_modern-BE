@@ -93,6 +93,10 @@ export class VoucherPostingService {
     const settings = await manager.getRepository(AccountingSetting).findOne({ where: {} });
     if (!settings) throw new BadRequestException('يجب ضبط إعدادات المحاسبة أولاً');
 
+    if (voucher.paymentMethod === VoucherPaymentMethod.DIRECT) {
+      return this.postDirect(manager, voucher, fiscalYear, settings, actorId);
+    }
+
     const cash = await this.resolveCashLeg(voucher, manager);
     const controlAccount = this.resolveControlAccount(voucher, settings);
     const branchId = voucher.branchId ?? cash.branchId;
@@ -136,17 +140,21 @@ export class VoucherPostingService {
     );
 
     // Party subledger (skipped for an ACCOUNT voucher — it has no party).
+    // Money in from the party → credit its account; money out to it → debit.
+    const isReceipt = voucher.type === VoucherType.RECEIPT;
+    const partyDebit = isReceipt ? 0 : voucher.amount;
+    const partyCredit = isReceipt ? voucher.amount : 0;
     if (voucher.partyType === VoucherPartyType.CUSTOMER) {
       await this.customerLedger.record(
         {
           customerId: voucher.partyId!,
           transactionDate: voucher.voucherDate,
-          type: CustomerTransactionType.RECEIPT,
+          type: isReceipt ? CustomerTransactionType.RECEIPT : CustomerTransactionType.PAYMENT,
           sourceType,
           sourceId: voucher.id,
           sourceNumber: voucherNumber,
-          debit: 0,
-          credit: voucher.amount,
+          debit: partyDebit,
+          credit: partyCredit,
           description,
           actorId,
         },
@@ -157,12 +165,12 @@ export class VoucherPostingService {
         {
           supplierId: voucher.partyId!,
           transactionDate: voucher.voucherDate,
-          type: SupplierTransactionType.PAYMENT,
+          type: isReceipt ? SupplierTransactionType.RECEIPT : SupplierTransactionType.PAYMENT,
           sourceType,
           sourceId: voucher.id,
           sourceNumber: voucherNumber,
-          debit: voucher.amount,
-          credit: 0,
+          debit: partyDebit,
+          credit: partyCredit,
           description,
           actorId,
         },
@@ -171,7 +179,6 @@ export class VoucherPostingService {
     }
 
     // Treasury / bank subledger (RECEIPT = money in = debit; PAYMENT = out = credit).
-    const isReceipt = voucher.type === VoucherType.RECEIPT;
     await this.recordCashLeg(voucher, {
       debit: isReceipt ? voucher.amount : 0,
       credit: isReceipt ? 0 : voucher.amount,
@@ -234,8 +241,8 @@ export class VoucherPostingService {
       : null;
     if (!original) throw new BadRequestException('تعذّر إيجاد القيد الأصلي للسند');
 
-    const cash = await this.resolveCashLeg(voucher, manager);
-    const branchId = voucher.branchId ?? cash.branchId;
+    const direct = voucher.paymentMethod === VoucherPaymentMethod.DIRECT;
+    const branchId = direct ? voucher.branchId : voucher.branchId ?? (await this.resolveCashLeg(voucher, manager)).branchId;
 
     const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
       accountId: l.accountId,
@@ -266,44 +273,50 @@ export class VoucherPostingService {
 
     const notes = voucher.notes?.trim().replace(/\s+/g, ' ');
     const desc = `عكس ${voucher.type === VoucherType.RECEIPT ? 'سند قبض' : 'سند صرف'} ${voucher.voucherNumber ?? ''}${notes ? ` — ${notes}` : ''}`.slice(0, 500);
-    // Reverse the party subledger (none for an ACCOUNT voucher).
-    if (voucher.partyType === VoucherPartyType.CUSTOMER) {
+    // Reverse the party subledger (none for an ACCOUNT voucher). A direct
+    // transfer moved both a customer and a supplier, and no cash.
+    if (direct) {
+      const { customerId, supplierId } = this.directParties(voucher);
+      const st = voucher.type === VoucherType.RECEIPT ? JournalSourceType.RECEIPT_VOUCHER : JournalSourceType.PAYMENT_VOUCHER;
       await this.customerLedger.record(
         {
-          customerId: voucher.partyId!,
-          transactionDate: dto.reversalDate,
-          type: CustomerTransactionType.REVERSAL,
-          sourceType: JournalSourceType.RECEIPT_VOUCHER,
-          sourceId: voucher.id,
-          sourceNumber: voucher.voucherNumber,
-          debit: voucher.amount,
-          credit: 0,
-          description: desc,
-          actorId,
+          customerId, transactionDate: dto.reversalDate, type: CustomerTransactionType.REVERSAL,
+          sourceType: st, sourceId: voucher.id, sourceNumber: voucher.voucherNumber,
+          debit: voucher.amount, credit: 0, description: desc, actorId,
         },
         manager,
       );
-    } else if (voucher.partyType === VoucherPartyType.SUPPLIER) {
       await this.supplierLedger.record(
         {
-          supplierId: voucher.partyId!,
-          transactionDate: dto.reversalDate,
-          type: SupplierTransactionType.REVERSAL,
-          sourceType: JournalSourceType.PAYMENT_VOUCHER,
-          sourceId: voucher.id,
-          sourceNumber: voucher.voucherNumber,
-          debit: 0,
-          credit: voucher.amount,
-          description: desc,
-          actorId,
+          supplierId, transactionDate: dto.reversalDate, type: SupplierTransactionType.REVERSAL,
+          sourceType: st, sourceId: voucher.id, sourceNumber: voucher.voucherNumber,
+          debit: 0, credit: voucher.amount, description: desc, actorId,
         },
         manager,
       );
+    } else if (voucher.partyType !== VoucherPartyType.ACCOUNT) {
+      // Opposite of the original party row.
+      const wasIn = voucher.type === VoucherType.RECEIPT;
+      const row = {
+        transactionDate: dto.reversalDate,
+        sourceType: wasIn ? JournalSourceType.RECEIPT_VOUCHER : JournalSourceType.PAYMENT_VOUCHER,
+        sourceId: voucher.id,
+        sourceNumber: voucher.voucherNumber,
+        debit: wasIn ? voucher.amount : 0,
+        credit: wasIn ? 0 : voucher.amount,
+        description: desc,
+        actorId,
+      };
+      if (voucher.partyType === VoucherPartyType.CUSTOMER) {
+        await this.customerLedger.record({ customerId: voucher.partyId!, type: CustomerTransactionType.REVERSAL, ...row }, manager);
+      } else {
+        await this.supplierLedger.record({ supplierId: voucher.partyId!, type: SupplierTransactionType.REVERSAL, ...row }, manager);
+      }
     }
 
     // Reverse the treasury/bank subledger (opposite of the original leg).
     const wasReceipt = voucher.type === VoucherType.RECEIPT;
-    await this.recordCashLeg(voucher, {
+    if (!direct) await this.recordCashLeg(voucher, {
       debit: wasReceipt ? 0 : voucher.amount,
       credit: wasReceipt ? voucher.amount : 0,
       typeReceipt: wasReceipt,
@@ -328,6 +341,93 @@ export class VoucherPostingService {
   }
 
   // =========================================================
+  // DIRECT TRANSFER (customer → supplier, no treasury/bank)
+  // =========================================================
+  /**
+   * The customer paid the supplier straight away: DR supplier-control / CR
+   * customer-control, a receipt in the customer's statement and a payment in the
+   * supplier's — the same voucher number on both. No cash subledger moves.
+   */
+  private async postDirect(
+    manager: EntityManager,
+    voucher: Voucher,
+    fiscalYear: FiscalYear,
+    settings: AccountingSetting,
+    actorId?: string,
+  ): Promise<Voucher> {
+    if (!settings.customerControlAccountId) {
+      throw new BadRequestException('حساب مراقبة العملاء غير محدد في إعدادات المحاسبة');
+    }
+    if (!settings.supplierControlAccountId) {
+      throw new BadRequestException('حساب مراقبة الموردين غير محدد في إعدادات المحاسبة');
+    }
+    const { customerId, supplierId, customerName, supplierName } = this.directParties(voucher);
+    const isReceipt = voucher.type === VoucherType.RECEIPT;
+    const prefix = isReceipt ? 'RV' : 'PV';
+    const voucherNumber = await this.sequenceService.nextDocumentNumber(prefix, fiscalYear, manager);
+    const sourceType = isReceipt ? JournalSourceType.RECEIPT_VOUCHER : JournalSourceType.PAYMENT_VOUCHER;
+    const notes = voucher.notes?.trim().replace(/\s+/g, ' ');
+    const description = `تحويل مباشر ${voucherNumber} — من العميل ${customerName} إلى المورّد ${supplierName}${notes ? ` — ${notes}` : ''}`.slice(0, 500);
+
+    const journalEntry = await this.journalService.createSystemJournalEntry(
+      {
+        sourceType,
+        sourceId: voucher.id,
+        sourceNumber: voucherNumber,
+        entryDate: voucher.voucherDate,
+        fiscalYearId: voucher.fiscalYearId,
+        accountingPeriodId: voucher.accountingPeriodId,
+        branchId: voucher.branchId,
+        description,
+        lines: [
+          { accountId: settings.supplierControlAccountId, debit: voucher.amount, credit: 0, description },
+          { accountId: settings.customerControlAccountId, debit: 0, credit: voucher.amount, description },
+        ],
+        actorId,
+      },
+      manager,
+    );
+    await this.customerLedger.record(
+      {
+        customerId, transactionDate: voucher.voucherDate, type: CustomerTransactionType.RECEIPT,
+        sourceType, sourceId: voucher.id, sourceNumber: voucherNumber,
+        debit: 0, credit: voucher.amount, description, actorId,
+      },
+      manager,
+    );
+    await this.supplierLedger.record(
+      {
+        supplierId, transactionDate: voucher.voucherDate, type: SupplierTransactionType.PAYMENT,
+        sourceType, sourceId: voucher.id, sourceNumber: voucherNumber,
+        debit: voucher.amount, credit: 0, description, actorId,
+      },
+      manager,
+    );
+
+    voucher.voucherNumber = voucherNumber;
+    voucher.status = VoucherStatus.POSTED;
+    voucher.journalEntryId = journalEntry.id;
+    voucher.postedAt = new Date();
+    voucher.postedBy = actorId ?? null;
+    voucher.updatedBy = actorId ?? null;
+    await manager.getRepository(Voucher).save(voucher);
+    return this.reload(manager, voucher.id);
+  }
+
+  /** The customer (the voucher's party) and the supplier it paid (the counterparty). */
+  private directParties(voucher: Voucher) {
+    if (!voucher.partyId || !voucher.counterpartyId || voucher.partyType !== VoucherPartyType.CUSTOMER) {
+      throw new BadRequestException('التحويل المباشر يحتاج عميلاً ومورّداً');
+    }
+    return {
+      customerId: voucher.partyId,
+      supplierId: voucher.counterpartyId,
+      customerName: voucher.partyName ?? '',
+      supplierName: voucher.counterpartyName ?? '',
+    };
+  }
+
+  // =========================================================
   // HELPERS
   // =========================================================
   private resolveControlAccount(voucher: Voucher, settings: AccountingSetting): string {
@@ -336,7 +436,7 @@ export class VoucherPostingService {
       if (!voucher.accountId) throw new BadRequestException('حساب السند غير محدد');
       return voucher.accountId;
     }
-    if (voucher.type === VoucherType.RECEIPT) {
+    if (voucher.partyType === VoucherPartyType.CUSTOMER) {
       if (!settings.customerControlAccountId) {
         throw new BadRequestException('حساب مراقبة العملاء غير محدد في إعدادات المحاسبة');
       }

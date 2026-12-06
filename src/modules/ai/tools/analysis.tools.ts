@@ -237,7 +237,7 @@ export class AnalysisAiTools {
             ...period,
             type: { type: 'string', enum: Object.values(VoucherType), description: 'receipt (قبض) / payment (صرف)' },
             partyId: id('معرّف العميل/المورد'),
-            paymentMethod: { type: 'string', enum: Object.values(VoucherPaymentMethod), description: 'treasury (خزينة) / bank (بنك)' },
+            paymentMethod: { type: 'string', enum: Object.values(VoucherPaymentMethod), description: 'treasury (خزينة) / bank (بنك) / direct (تحويل مباشر من عميل لمورّد)' },
             status: { type: 'string', enum: vStatuses },
             branchId: id('معرّف الفرع'),
             fiscalYearId: id('معرّف السنة المالية'),

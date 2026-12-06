@@ -55,6 +55,14 @@ export class Voucher extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   bankAccountId!: string | null;
 
+  /** DIRECT only — the other side of the transfer: the supplier paid (on a
+   *  receipt) or the customer who paid (on a payment). */
+  @Column({ type: 'uuid', nullable: true })
+  counterpartyId!: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  counterpartyName!: string | null;
+
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   amount!: number;
 
