@@ -608,16 +608,21 @@ export class InventoryHealthService {
     const f = await this.base.filter(q);
     const s = scopeWhere(f, scope);
     const rows = (await this.dataSource.query(
-      `SELECT x.pid, DATE_FORMAT(x.d, '%Y-%m-%d') d, x.unitCost, s2.name supplier
-         FROM (SELECT m.product_id pid, m.movement_date d, m.unit_cost unitCost, m.source_id sid,
-                      ROW_NUMBER() OVER (PARTITION BY m.product_id ORDER BY m.movement_date DESC, m.created_at DESC) rn
-                 FROM stock_movements m JOIN warehouses w ON w.id = m.warehouse_id JOIN products p ON p.id = m.product_id
-                WHERE m.movement_type = 'purchase' AND m.direction = 'in'${s.sql}) x
-         LEFT JOIN purchase_invoices pi ON pi.id = x.sid
+      // Latest receipt per product without window functions (production runs MySQL):
+      // the newest date, then the newest entry on that date.
+      `SELECT m.product_id pid, DATE_FORMAT(m.movement_date, '%Y-%m-%d') d, m.created_at c, m.unit_cost unitCost, s2.name supplier
+         FROM stock_movements m JOIN warehouses w ON w.id = m.warehouse_id JOIN products p ON p.id = m.product_id
+         LEFT JOIN purchase_invoices pi ON pi.id = m.source_id
          LEFT JOIN suppliers s2 ON s2.id = pi.supplier_id
-        WHERE x.rn = 1`,
+        WHERE m.movement_type = 'purchase' AND m.direction = 'in'${s.sql}
+          AND m.movement_date = (SELECT MAX(x.movement_date) FROM stock_movements x
+                                  WHERE x.product_id = m.product_id AND x.movement_type = 'purchase' AND x.direction = 'in' AND x.warehouse_id = m.warehouse_id)
+        ORDER BY m.movement_date DESC, m.created_at DESC`,
       s.params,
     )) as Row[];
-    return new Map(rows.map((r) => [String(r.pid), { date: str(r.d), unitCost: num(r.unitCost), supplier: str(r.supplier) }]));
+    // Rows come newest first: keep each product's first (one warehouse's latest may be older than another's).
+    const out = new Map<string, { date: string | null; unitCost: number; supplier: string | null }>();
+    for (const r of rows) if (!out.has(String(r.pid))) out.set(String(r.pid), { date: str(r.d), unitCost: num(r.unitCost), supplier: str(r.supplier) });
+    return out;
   }
 }

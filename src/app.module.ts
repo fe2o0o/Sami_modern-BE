@@ -43,6 +43,7 @@ import { BrandModule } from './modules/brand/brand.module';
 import { ProductCategoryModule } from './modules/product-category/product-category.module';
 import { ProductModule } from './modules/product/product.module';
 import { Product360Module } from './modules/product-360/product-360.module';
+import { SalesContractModule } from './modules/sales-contract/sales-contract.module';
 import { CustomerModule } from './modules/customer/customer.module';
 import { SupplierModule } from './modules/supplier/supplier.module';
 import { StockModule } from './modules/stock/stock.module';
@@ -52,6 +53,7 @@ import { FinancialCenterModule } from './modules/financial-center/financial-cent
 import { SalesDashboardModule } from './modules/sales-dashboard/sales-dashboard.module';
 import { PurchaseDashboardModule } from './modules/purchase-dashboard/purchase-dashboard.module';
 import { InventoryDashboardModule } from './modules/inventory-dashboard/inventory-dashboard.module';
+import { HrDashboardModule } from './modules/hr-dashboard/hr-dashboard.module';
 import { ManufacturingDashboardModule } from './modules/manufacturing-dashboard/manufacturing-dashboard.module';
 import { AiModule } from './modules/ai/ai.module';
 import { ExcelModule } from './common/excel/excel.module';
@@ -102,6 +104,7 @@ import { NotificationModule } from './modules/notification/notification.module';
     ProductCategoryModule,
     ProductModule,
     Product360Module,
+    SalesContractModule,
     CustomerModule,
     SupplierModule,
     StockModule,
@@ -111,6 +114,7 @@ import { NotificationModule } from './modules/notification/notification.module';
     SalesDashboardModule,
     PurchaseDashboardModule,
     InventoryDashboardModule,
+    HrDashboardModule,
     ManufacturingDashboardModule,
     AiModule,
     ExcelModule,

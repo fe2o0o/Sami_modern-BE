@@ -59,7 +59,7 @@ export class AttendancePunchService {
   async punchFromApp(employee: Employee, dto: EmployeeAppPunchDto) {
     const now = new Date();
     const shift = await this.calc.shiftFor(employee.shiftId);
-    const workDate = this.calc.workDateFor(shift, now);
+    const workDate = await this.calc.workDateForPunch(employee.id, shift, now);
     const repo = this.dataSource.getRepository(AttendancePunch);
 
     const recent = await repo

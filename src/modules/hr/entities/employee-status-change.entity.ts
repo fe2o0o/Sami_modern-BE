@@ -21,6 +21,7 @@ export class EmployeeStatusChange extends BaseEntity {
   toStatus!: EmploymentStatus;
 
   /** Date the change takes effect (exit date for resigned / terminated). */
+  @Index('IDX_employee_status_changes_effective_date')
   @Column({ type: 'date' })
   effectiveDate!: string;
 

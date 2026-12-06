@@ -226,8 +226,7 @@ export class InventoryAnalysisService {
     const inner = `
       SELECT m.id, DATE_FORMAT(m.movement_date, '%Y-%m-%d') d, m.created_at createdAt, m.product_id productId, m.warehouse_id warehouseId,
              m.direction, m.quantity, m.unit_cost unitCost, m.source_type sourceType, m.source_id sourceId, m.source_number sourceNumber,
-             m.notes, m.made_to_order madeToOrder, ${EVENT_SQL} event, p.code, p.name, p.name_en nameEn, p.unit_id unitId, w.name warehouse,
-             SUM(${SIGNED_QTY}) OVER (PARTITION BY m.product_id, m.warehouse_id ORDER BY m.movement_date, m.created_at, m.id) balance
+             m.notes, m.made_to_order madeToOrder, ${EVENT_SQL} event, p.code, p.name, p.name_en nameEn, p.unit_id unitId, w.name warehouse
         FROM stock_movements m ${MOVEMENT_JOINS}
        WHERE 1 = 1${s.sql}`;
     const where = outer.join(' AND ');
@@ -245,6 +244,25 @@ export class InventoryAnalysisService {
       ) as Promise<Row[]>,
       this.base.units(),
     ]);
+    // Running balance of the page's rows: every earlier movement of the same product
+    // in the same warehouse (date, then entry time, then id). Plain joins, no window
+    // functions — production runs MySQL, which may predate them.
+    const balances = rows.length
+      ? new Map(
+          (
+            (await this.dataSource.query(
+              `SELECT r.id, SUM(${SIGNED_QTY}) balance
+                 FROM stock_movements r
+                 JOIN stock_movements m ON m.product_id = r.product_id AND m.warehouse_id = r.warehouse_id
+                  AND (m.movement_date < r.movement_date
+                       OR (m.movement_date = r.movement_date AND (m.created_at < r.created_at OR (m.created_at = r.created_at AND m.id <= r.id))))
+                WHERE r.id IN (?)
+                GROUP BY r.id`,
+              [rows.map((r) => r.id)],
+            )) as Row[]
+          ).map((b) => [String(b.id), num(b.balance)]),
+        )
+      : new Map<string, number>();
     return {
       rows: rows.map((r) => {
         const qty = round3(num(r.quantity));
@@ -264,7 +282,7 @@ export class InventoryAnalysisService {
           quantity: qty,
           unitCost: round2(cost),
           value: round2(qty * cost),
-          balance: round3(num(r.balance)),
+          balance: round3(balances.get(String(r.id)) ?? 0),
           sourceType: str(r.sourceType),
           sourceId: str(r.sourceId),
           sourceNumber: str(r.sourceNumber),

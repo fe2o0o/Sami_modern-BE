@@ -76,6 +76,10 @@ export interface AttendanceTotals {
 const OVERNIGHT_TAIL_MINUTES = 6 * 60;
 /** A check-in still open this long after the shift end is "no check-out" rather than "working". */
 const OPEN_TAIL_MINUTES = 6 * 60;
+/** A day-shift check-in left open is closed by a tap up to this many minutes after midnight (and before the next shift). */
+const LATE_CHECKOUT_MINUTES = 6 * 60;
+/** …as long as that check-in is no older than this. */
+const LATE_CHECKOUT_MAX_OPEN_HOURS = 20;
 
 type EmployeeLite = Pick<Employee, 'id' | 'shiftId' | 'hireDate' | 'exitDate'> & { branchIds?: string[] };
 
@@ -110,6 +114,29 @@ export class AttendanceCalcService {
       if (end < start && p.minutes < Math.min(end + OVERNIGHT_TAIL_MINUTES, start - 60)) return addDays(p.date, -1);
     }
     return p.date;
+  }
+
+  /**
+   * The work date a tap made now belongs to. Like {@link workDateFor}, plus: an
+   * employee who stays past midnight on a day shift (e.g. 10:00–22:00, leaves
+   * 00:30) still has yesterday's check-in open — the tap closes it instead of
+   * opening a new day. Only in the early morning, before the next shift's start
+   * (minus an hour), when today has no punch yet and that check-in is recent.
+   */
+  async workDateForPunch(employeeId: string, shift: AttendanceShift | null, at: Date): Promise<string> {
+    const base = this.workDateFor(shift, at);
+    const p = cairoParts(at);
+    if (base !== p.date) return base; // overnight shift: already the day before
+    const start = shift ? hhmmToMinutes(shift.startTime) : null;
+    const limit = Math.min(LATE_CHECKOUT_MINUTES, start !== null ? start - 60 : LATE_CHECKOUT_MINUTES);
+    if (p.minutes >= limit) return base;
+    const repo = this.dataSource.getRepository(AttendancePunch);
+    const today = await repo.count({ where: { employeeId, workDate: p.date, status: PunchStatus.ACCEPTED } });
+    if (today) return base;
+    const prev = addDays(p.date, -1);
+    const last = await repo.findOne({ where: { employeeId, workDate: prev, status: PunchStatus.ACCEPTED }, order: { punchedAt: 'DESC' } });
+    const openMs = last ? at.getTime() - new Date(last.punchedAt).getTime() : Infinity;
+    return last?.punchType === PunchType.IN && openMs <= LATE_CHECKOUT_MAX_OPEN_HOURS * 3600_000 ? prev : base;
   }
 
   /**

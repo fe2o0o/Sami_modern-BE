@@ -38,6 +38,7 @@ export class EmployeeDocument extends BaseEntity {
   @Column({ type: 'int', default: 0 })
   sizeBytes!: number;
 
+  @Index('IDX_employee_documents_expiry_date')
   @Column({ type: 'date', nullable: true })
   expiryDate!: string | null;
 

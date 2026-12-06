@@ -160,7 +160,7 @@ export class EmployeePortalController {
     const out: Record<string, unknown> = { features, today: cairoToday() };
     if (features.includes(AppFeature.ATTENDANCE)) {
       const shift = await this.calc.shiftFor(e.shiftId);
-      const workDate = this.calc.workDateFor(shift, new Date());
+      const workDate = await this.calc.workDateForPunch(e.id, shift, new Date());
       const [nextType, days] = await Promise.all([this.punch.nextType(e.id, workDate), this.calc.computeDays([e], workDate, workDate)]);
       out['attendance'] = { workDate, nextType, day: days.get(e.id)?.[0] ?? null };
     }

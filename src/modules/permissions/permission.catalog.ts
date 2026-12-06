@@ -17,6 +17,15 @@ export enum PermissionAction {
   MANAGE = 'manage',
   APPROVE = 'approve',
   PAY = 'pay',
+  // ── contracts workflow ──
+  REVIEW = 'review',
+  PRINT = 'print',
+  UPLOAD_SIGNED = 'upload_signed',
+  CONFIRM = 'confirm',
+  CANCEL = 'cancel',
+  CHANGE_REQUEST = 'change_request',
+  MANAGE_TEMPLATES = 'manage_templates',
+  VIEW_COST = 'view_cost',
 }
 
 export const PERMISSION_ACTION_LABELS: Record<PermissionAction, string> = {
@@ -29,6 +38,14 @@ export const PERMISSION_ACTION_LABELS: Record<PermissionAction, string> = {
   [PermissionAction.MANAGE]: 'إدارة',
   [PermissionAction.APPROVE]: 'اعتماد',
   [PermissionAction.PAY]: 'صرف',
+  [PermissionAction.REVIEW]: 'مراجعة',
+  [PermissionAction.PRINT]: 'طباعة',
+  [PermissionAction.UPLOAD_SIGNED]: 'رفع النسخة الموقّعة',
+  [PermissionAction.CONFIRM]: 'تأكيد',
+  [PermissionAction.CANCEL]: 'إلغاء',
+  [PermissionAction.CHANGE_REQUEST]: 'طلب تعديل',
+  [PermissionAction.MANAGE_TEMPLATES]: 'إدارة القوالب',
+  [PermissionAction.VIEW_COST]: 'عرض التكلفة',
 };
 
 export interface PermissionModuleDef {
@@ -67,6 +84,17 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
     ],
   },
   {
+    group: 'contracts',
+    labelAr: 'العقود والطلبات الخاصة',
+    modules: [
+      {
+        module: 'contracts',
+        labelAr: 'عقود التفصيل',
+        actions: [A.VIEW, A.CREATE, A.EDIT, A.REVIEW, A.PRINT, A.UPLOAD_SIGNED, A.CONFIRM, A.CANCEL, A.CHANGE_REQUEST, A.MANAGE_TEMPLATES, A.VIEW_COST],
+      },
+    ],
+  },
+  {
     group: 'inventory',
     labelAr: 'المخزون',
     modules: [
@@ -102,6 +130,7 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
       { module: 'leaves', labelAr: 'إجازات الموظفين', actions: [A.VIEW, A.CREATE, A.APPROVE, A.MANAGE] },
       { module: 'hr_requests', labelAr: 'طلبات الموظفين', actions: [A.VIEW, A.MANAGE] },
       { module: 'work_permissions', labelAr: 'أذونات الموظفين (مأمورية / شخصي)', actions: [A.VIEW, A.CREATE, A.APPROVE, A.MANAGE] },
+      { module: 'hr_dashboard', labelAr: 'لوحة الموارد البشرية (لوحة التحكم)', actions: [A.VIEW] },
     ],
   },
   {

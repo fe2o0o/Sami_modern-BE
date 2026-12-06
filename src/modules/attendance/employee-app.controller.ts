@@ -75,7 +75,7 @@ export class EmployeeAppController {
   @ApiOperation({ summary: 'حالة اليوم + بصماته + الإجراء التالي' })
   async today(@CurrentEmployee() e: Employee) {
     const shift = await this.calc.shiftFor(e.shiftId);
-    const workDate = this.calc.workDateFor(shift, new Date());
+    const workDate = await this.calc.workDateForPunch(e.id, shift, new Date());
     const [punches, nextType, days] = await Promise.all([
       this.calc.dayPunches(e.id, workDate),
       this.punch.nextType(e.id, workDate),
