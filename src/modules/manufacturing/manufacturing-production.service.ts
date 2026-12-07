@@ -1167,6 +1167,11 @@ export class ManufacturingProductionService {
    * `unitCost` × the quantity still open on it (not delivered / not returned), posting
    * the difference: DR/CR cost of sales ↔ «بضاعة مباعة لم تُسلَّم». The entry is filed
    * under the invoice, so reversing the invoice reverses it too.
+   *
+   * The FIRST cost ever booked for the line (nothing accrued yet — e.g. the order had
+   * no fee/components when the invoice was posted) is dated at the invoice date when
+   * that period is still open, so the cost sits in the same month as the revenue.
+   * Later revisions are real changes and keep `date`.
    */
   private async syncInvoiceLineCost(
     order: ManufacturingOrder,
@@ -1195,7 +1200,11 @@ export class ManufacturingProductionService {
       if (product) await applyEffectiveAccounts([product], manager);
       const cogsAcc = product?.cogsAccountId ?? settings.costOfGoodsSoldAccountId;
       if (!cogsAcc) throw new BadRequestException(missingAccountMessage('cogs', product?.name ?? ''));
-      const { fiscalYear, period } = await this.resolvePostingContext(date, manager);
+      const firstCost = !(Number(item.cogsAccrued) || 0) && !(Number(item.cogsAccruedSettled) || 0) && delta > 0;
+      const invoiceDate = invoice.invoiceDate ? String(invoice.invoiceDate).slice(0, 10) : null;
+      const atInvoice = firstCost && invoiceDate && invoiceDate < date ? await this.openPostingContext(invoiceDate, manager) : null;
+      const entryDate = atInvoice ? invoiceDate! : date;
+      const { fiscalYear, period } = atInvoice ?? (await this.resolvePostingContext(date, manager));
       const what = `${item.productName ?? product?.name ?? ''} — أمر تصنيع ${order.orderNumber ?? ''} — فاتورة ${invoice.invoiceNumber ?? ''}`;
       const label = kind === 'actual' ? 'التكلفة الفعلية للإنتاج' : 'تعديل أمر التصنيع';
       const abs = Math.abs(delta);
@@ -1204,7 +1213,7 @@ export class ManufacturingProductionService {
           sourceType: JournalSourceType.SALES_INVOICE,
           sourceId: invoice.id,
           sourceNumber: invoice.invoiceNumber,
-          entryDate: date,
+          entryDate,
           fiscalYearId: fiscalYear.id,
           accountingPeriodId: period.id,
           branchId: invoice.branchId,
@@ -1237,5 +1246,18 @@ export class ManufacturingProductionService {
     if (!fiscalYear) throw new NotFoundException('السنة المالية غير موجودة');
     if (fiscalYear.isClosed) throw new BadRequestException('السنة المالية مغلقة');
     return { fiscalYear, period };
+  }
+
+  /** Like resolvePostingContext, but null (instead of an error) when the date's period or year is closed. */
+  private async openPostingContext(
+    date: string,
+    manager: EntityManager,
+  ): Promise<{ fiscalYear: FiscalYear; period: AccountingPeriod } | null> {
+    try {
+      return await this.resolvePostingContext(date, manager);
+    } catch (e) {
+      if (e instanceof BadRequestException || e instanceof NotFoundException) return null;
+      throw e;
+    }
   }
 }
