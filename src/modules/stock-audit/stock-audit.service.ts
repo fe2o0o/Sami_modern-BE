@@ -137,6 +137,8 @@ export class StockAuditService {
       );
     }
     if (q.status) qb.andWhere('a.status = :st', { st: q.status });
+    if (q.dateFrom) qb.andWhere('COALESCE(a.plannedDate, DATE(a.createdAt)) >= :df', { df: q.dateFrom.slice(0, 10) });
+    if (q.dateTo) qb.andWhere('COALESCE(a.plannedDate, DATE(a.createdAt)) <= :dt', { dt: q.dateTo.slice(0, 10) });
     if (q.search?.trim()) qb.andWhere('(a.auditNumber LIKE :s OR a.title LIKE :s)', { s: `%${q.search.trim()}%` });
     qb.orderBy('a.createdAt', 'DESC').skip(q.skip).take(q.perPage);
     const [rows, total] = await qb.getManyAndCount();

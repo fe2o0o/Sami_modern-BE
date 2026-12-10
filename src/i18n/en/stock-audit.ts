@@ -87,4 +87,5 @@ export const stockAudit: Record<string, string> = {
   'عمود «الكمية المعدودة» غير موجود في الملف': 'The file has no «Counted qty» column',
   'يجب أن يحتوي الملف على عمود «كود الصنف» أو «الباركود»': 'The file must have a «Product code» or «Barcode» column',
   'الملف أكبر من 5000 صف': 'The file has more than 5,000 rows',
+  'التاريخ غير صحيح': 'Invalid date',
 };
