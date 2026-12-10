@@ -187,7 +187,7 @@ export class SaveCountsDto {
   @ApiProperty({ type: [CountEntryDto] })
   @IsArray()
   @ArrayMinSize(1, { message: 'لا توجد كميات للحفظ' })
-  @ArrayMaxSize(2000)
+  @ArrayMaxSize(5000)
   @ValidateNested({ each: true })
   @Type(() => CountEntryDto)
   entries!: CountEntryDto[];
@@ -197,6 +197,12 @@ export class SaveCountsDto {
   @IsOptional()
   @IsBoolean()
   scanned?: boolean;
+
+  /** Imported from an Excel file (after its preview) — recorded in the entry trail. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  excel?: boolean;
 }
 
 export class LineReasonDto {

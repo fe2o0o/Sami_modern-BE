@@ -1,4 +1,10 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, UseGuards, Headers } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, UseGuards, Headers, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { EXCEL_UPLOAD_OPTIONS } from '../../common/excel/excel-upload.options';
+import { sendXlsx } from '../../common/excel/excel-download.util';
+import type { UploadedExcel } from '../../common/excel/excel.types';
+import { StockAuditExcelService } from '../stock-audit/stock-audit-excel.service';
 import { DataSource } from 'typeorm';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
@@ -48,6 +54,7 @@ export class EmployeePortalController {
     private readonly mfgNotify: ManufacturingNotifications,
     private readonly push: WebPushService,
     private readonly stockAudit: StockAuditService,
+    private readonly stockAuditExcel: StockAuditExcelService,
   ) {}
 
   /** The portal never shows system quantities or values (blind count). */
@@ -189,6 +196,26 @@ export class EmployeePortalController {
   @ResponseMessage('تم حفظ الكميات')
   stockAuditCounts(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SaveCountsDto) {
     return this.stockAudit.saveCounts(id, dto, this.auditActor(e));
+  }
+
+  @Get('stock-audit/sheets/:id/excel')
+  @RequireAppFeature(AppFeature.STOCK_AUDIT)
+  async stockAuditExcelDownload(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const { buffer, filename } = await this.stockAuditExcel.download(id, this.auditActor(e));
+    sendXlsx(res, buffer, filename);
+  }
+
+  @Post('stock-audit/sheets/:id/excel/preview')
+  @HttpCode(200)
+  @RequireAppFeature(AppFeature.STOCK_AUDIT)
+  @UseInterceptors(FileInterceptor('file', EXCEL_UPLOAD_OPTIONS))
+  stockAuditExcelPreview(
+    @CurrentEmployee() e: Employee,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: UploadedExcel,
+    @Body('mode') mode: string | undefined,
+  ) {
+    return this.stockAuditExcel.preview(id, file, mode, this.auditActor(e));
   }
 
   @Put('stock-audit/sheets/:id/reasons')

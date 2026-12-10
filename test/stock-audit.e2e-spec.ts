@@ -6,6 +6,8 @@ import { StockAuditService, AuditActor } from '../src/modules/stock-audit/stock-
 import { StockAuditEntrySource, StockAuditReason } from '../src/modules/stock-audit/stock-audit.enum';
 import { StockService } from '../src/modules/stock/stock.service';
 import { StockMovementType } from '../src/modules/stock/enums/stock.enum';
+import { StockAuditExcelService } from '../src/modules/stock-audit/stock-audit-excel.service';
+import { Workbook } from 'exceljs';
 
 /**
  * WRITES to the database in .env (run on a dev copy only):
@@ -23,12 +25,14 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
   let ds: DataSource;
   let audits: StockAuditService;
   let stock: StockService;
+  let excel: StockAuditExcelService;
 
   beforeAll(async () => {
     app = await NestFactory.createApplicationContext(AppModule, { logger: false });
     ds = app.get(DataSource);
     audits = app.get(StockAuditService);
     stock = app.get(StockService);
+    excel = app.get(StockAuditExcelService);
   }, 120000);
 
   afterAll(async () => {
@@ -104,17 +108,38 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
     near(moved.movedOutAfterCount, 1);
     near(moved.varianceQty, -1);
 
-    await audits.submit(sheetId, { uncountedAsZero: false }, actor).catch(async (e) => {
-      expect(String(e.message)).toMatch(/لم يُعدّ/);
-      // Everything else counted exactly as the system says.
-      const rest = counted.lines.filter((l) => l.id !== a.id && l.id !== b.id);
-      if (rest.length) {
-        const entries: { lineId: string; qty: number }[] = [];
-        for (const l of rest) entries.push({ lineId: l.id, qty: await qtyOf(wh.warehouse_id, l.productId) });
-        await audits.saveCounts(sheetId, { entries }, actor);
-      }
-      await audits.submit(sheetId, {}, actor);
-    });
+    await expect(audits.submit(sheetId, { uncountedAsZero: false }, actor)).rejects.toThrow(/لم يُعدّ/);
+
+    // Excel round trip: download, count the rest at the system qty (a / b left
+    // empty = skipped), add a bad number and an unknown code, preview, import.
+    const file = await excel.download(sheetId, actor);
+    const wb = new Workbook();
+    await wb.xlsx.load(file.buffer as never);
+    const ws = wb.worksheets[0];
+    const head: Record<string, number> = {};
+    ws.getRow(1).eachCell((c, n) => (head[String(c.value)] = n));
+    expect(head['الكمية بالنظام']).toBeUndefined(); // blind audit → no system qty in the file
+    const rest = counted.lines.filter((l) => l.id !== a.id && l.id !== b.id);
+    for (let r = 2; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r);
+      const line = counted.lines.find((l) => l.id === row.getCell(head['معرّف السطر']).value);
+      row.getCell(head['الكمية المعدودة']).value =
+        line && line.id !== a.id && line.id !== b.id ? await qtyOf(wh.warehouse_id, line.productId) : null;
+    }
+    ws.addRow([]).getCell(head['كود الصنف']).value = 'E2E-NO-SUCH-CODE';
+    ws.getRow(ws.rowCount).getCell(head['الكمية المعدودة']).value = 3;
+    const bad = ws.addRow([]);
+    bad.getCell(head['كود الصنف']).value = a.productCode;
+    bad.getCell(head['الكمية المعدودة']).value = 'abc';
+    const upload = Buffer.from(await wb.xlsx.writeBuffer());
+    const preview = await excel.preview(sheetId, { originalname: 'x.xlsx', mimetype: '', size: upload.length, buffer: upload }, 'set', actor);
+    expect(preview.summary.errors).toBe(2);
+    expect(preview.summary.skipped).toBe(2);
+    expect(preview.entries).toHaveLength(rest.length);
+    if (preview.entries.length) await audits.saveCounts(sheetId, { entries: preview.entries, excel: true }, actor);
+    const [src] = await ds.query("SELECT COUNT(*) n FROM stock_audit_entries WHERE sheet_id = ? AND source = 'excel'", [sheetId]);
+    expect(Number(src.n)).toBe(rest.length);
+    await audits.submit(sheetId, {}, actor);
 
     await expect(audits.approve(sheetId, {}, actor)).rejects.toThrow(/سبب الفرق/);
     await audits.saveReasons(sheetId, { lines: [{ lineId: a.id, reasonCode: StockAuditReason.DAMAGE }, { lineId: b.id, reasonCode: StockAuditReason.UNRECORDED_RECEIPT }] }, actor, true);
@@ -133,6 +158,9 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
     const [je] = await ds.query('SELECT SUM(debit) d, SUM(credit) c FROM journal_entry_lines WHERE journal_entry_id = ?', [adj.journal_entry_id]);
     near(Number(je.d), Number(je.c));
     near(Number(je.d), Number(after.sheet.shortageValue) + Number(after.sheet.surplusValue));
+
+    const report = await audits.variances(auditId, null);
+    expect(report.lines.map((l) => l.productName).sort()).toEqual([a.productName, b.productName].sort());
 
     await audits.reverse(sheetId, { reason: 'e2e عكس', reversalDate: new Date().toISOString().slice(0, 10) }, admin.id, null);
     near(await qtyOf(wh.warehouse_id, a.productId), beforeA);

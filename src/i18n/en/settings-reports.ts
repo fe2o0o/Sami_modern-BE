@@ -91,6 +91,8 @@ export const settingsReports: Record<string, string> = {
   'حساب تكلفة البضاعة المباعة': 'Cost of goods sold account',
   'حساب بضاعة مباعة لم تُسلَّم': 'Goods sold not yet delivered account',
   'حساب تسويات المخزون': 'Stock adjustments account',
+  'حساب عجز الجرد': 'Stock-count shortage account',
+  'حساب زيادة الجرد': 'Stock-count surplus account',
   'حساب رسوم التصنيع (داخلي)': 'Manufacturing fee account (internal)',
   'حساب النقدية الافتراضي': 'Default cash account',
   'حساب البنك الافتراضي': 'Default bank account',
