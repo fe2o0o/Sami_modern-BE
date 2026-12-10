@@ -287,12 +287,14 @@ export class StockAuditService {
     return this.dataSource.transaction(async (m) => {
       const part = await m.getRepository(StockAuditBranch).findOne({ where: { id: partId } });
       if (!part || !isWithinBranchScope(part.branchId, scope)) throw new NotFoundException('فرع الجرد غير موجود');
+      let newSupervisor: string | null = null;
       if (dto.supervisorEmployeeId !== undefined) {
         if (dto.supervisorEmployeeId) await this.assertEmployeesFit([dto.supervisorEmployeeId], part.branchId, m);
+        if (dto.supervisorEmployeeId && dto.supervisorEmployeeId !== part.supervisorEmployeeId) newSupervisor = dto.supervisorEmployeeId;
         part.supervisorEmployeeId = dto.supervisorEmployeeId ?? null;
       }
       await m.getRepository(StockAuditBranch).save(part);
-      return { id: partId };
+      return { id: partId, newSupervisor };
     });
   }
 
@@ -304,8 +306,9 @@ export class StockAuditService {
       const sheets = await m.getRepository(StockAuditSheet).find({ where: { auditBranchId: partId, status: In(OPEN_SHEET_STATUSES) } });
       if (!sheets.length) throw new BadRequestException('لا توجد أوراق جرد مفتوحة في هذا الفرع');
       await this.assertEmployeesFit(dto.employeeIds, part.branchId, m);
-      for (const s of sheets) await this.replaceAssignees(s.id, dto.employeeIds, actorId, m);
-      return { id: partId, sheets: sheets.length };
+      const assigned: { sheetId: string; employeeIds: string[] }[] = [];
+      for (const s of sheets) assigned.push({ sheetId: s.id, employeeIds: await this.replaceAssignees(s.id, dto.employeeIds, actorId, m) });
+      return { id: partId, sheets: sheets.length, assigned };
     });
   }
 
@@ -315,8 +318,8 @@ export class StockAuditService {
       if (!isWithinBranchScope(sheet.branchId, scope)) throw new NotFoundException('ورقة الجرد غير موجودة');
       if (!OPEN_SHEET_STATUSES.includes(sheet.status)) throw new BadRequestException('لا يمكن تغيير المكلّفين بعد اعتماد الورقة أو إلغائها');
       await this.assertEmployeesFit(dto.employeeIds, sheet.branchId, m);
-      await this.replaceAssignees(sheet.id, dto.employeeIds, actorId, m);
-      return { id: sheetId };
+      const added = await this.replaceAssignees(sheet.id, dto.employeeIds, actorId, m);
+      return { id: sheetId, assigned: [{ sheetId, employeeIds: added }] };
     });
   }
 
@@ -1154,11 +1157,14 @@ export class StockAuditService {
     }
   }
 
-  private async replaceAssignees(sheetId: string, employeeIds: string[], actorId: string | undefined, m: EntityManager) {
+  private async replaceAssignees(sheetId: string, employeeIds: string[], actorId: string | undefined, m: EntityManager): Promise<string[]> {
     const repo = m.getRepository(StockAuditAssignee);
+    const before = new Set((await repo.find({ where: { sheetId } })).map((a) => a.employeeId));
     await repo.delete({ sheetId });
     const unique = [...new Set(employeeIds)];
     if (unique.length) await repo.save(unique.map((employeeId) => repo.create({ sheetId, employeeId, assignedBy: actorId ?? null })));
+    /** Newly assigned — they get the «تكليف بالجرد» notification. */
+    return unique.filter((id) => !before.has(id));
   }
 
   /** Assignees must be active and work in the sheet's branch (no branches = all). */

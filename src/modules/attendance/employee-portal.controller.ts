@@ -5,6 +5,7 @@ import { EXCEL_UPLOAD_OPTIONS } from '../../common/excel/excel-upload.options';
 import { sendXlsx } from '../../common/excel/excel-download.util';
 import type { UploadedExcel } from '../../common/excel/excel.types';
 import { StockAuditExcelService } from '../stock-audit/stock-audit-excel.service';
+import { StockAuditNotifications } from '../notification/producers/stock-audit.notifications';
 import { DataSource } from 'typeorm';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
@@ -55,6 +56,7 @@ export class EmployeePortalController {
     private readonly push: WebPushService,
     private readonly stockAudit: StockAuditService,
     private readonly stockAuditExcel: StockAuditExcelService,
+    private readonly stockAuditNotify: StockAuditNotifications,
   ) {}
 
   /** The portal never shows system quantities or values (blind count). */
@@ -230,7 +232,7 @@ export class EmployeePortalController {
   @RequireAppFeature(AppFeature.STOCK_AUDIT)
   @ResponseMessage('تم تسليم ورقة الجرد')
   stockAuditSubmit(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SubmitSheetDto) {
-    return this.stockAudit.submit(id, dto, this.auditActor(e));
+    return this.stockAudit.submit(id, dto, this.auditActor(e)).then((r) => (this.stockAuditNotify.submitted(id, { employeeId: e.id, userId: e.userId ?? null }), r));
   }
 
   @Get('home')

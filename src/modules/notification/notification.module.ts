@@ -9,6 +9,7 @@ import { NotificationRuleController } from './notification-rule.controller';
 import { HrNotifications } from './producers/hr.notifications';
 import { SalesNotifications } from './producers/sales.notifications';
 import { InventoryNotifications } from './producers/inventory.notifications';
+import { StockAuditNotifications } from './producers/stock-audit.notifications';
 import { ManufacturingNotifications } from './producers/manufacturing.notifications';
 import { NotificationLogService } from './notification-log.service';
 import { NotificationLogController } from './notification-log.controller';
@@ -30,7 +31,7 @@ import { SecurityNotifications } from './producers/security.notifications';
 @Module({
   imports: [TypeOrmModule.forFeature([Notification, NotificationRule, PushSubscription, SystemSetting, ScheduledJobRun])],
   controllers: [NotificationController, NotificationRuleController, NotificationLogController],
-  providers: [NotificationService, NotificationRuleService, HrNotifications, SalesNotifications, InventoryNotifications, ManufacturingNotifications, NotificationLogService, WebPushService, DailyNotifications, NotificationScheduler, FinanceNotifications, PayrollNotifications, SecurityNotifications],
-  exports: [NotificationService, NotificationRuleService, HrNotifications, SalesNotifications, InventoryNotifications, ManufacturingNotifications, WebPushService, FinanceNotifications, PayrollNotifications, SecurityNotifications],
+  providers: [NotificationService, NotificationRuleService, HrNotifications, SalesNotifications, InventoryNotifications, StockAuditNotifications, ManufacturingNotifications, NotificationLogService, WebPushService, DailyNotifications, NotificationScheduler, FinanceNotifications, PayrollNotifications, SecurityNotifications],
+  exports: [NotificationService, NotificationRuleService, HrNotifications, SalesNotifications, InventoryNotifications, StockAuditNotifications, ManufacturingNotifications, WebPushService, FinanceNotifications, PayrollNotifications, SecurityNotifications],
 })
 export class NotificationModule {}

@@ -5,6 +5,7 @@ import { EXCEL_UPLOAD_OPTIONS } from '../../common/excel/excel-upload.options';
 import { sendXlsx } from '../../common/excel/excel-download.util';
 import type { UploadedExcel } from '../../common/excel/excel.types';
 import { StockAuditExcelService } from './stock-audit-excel.service';
+import { StockAuditNotifications } from '../notification/producers/stock-audit.notifications';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
@@ -40,6 +41,7 @@ export class StockAuditController {
   constructor(
     private readonly service: StockAuditService,
     private readonly excel: StockAuditExcelService,
+    private readonly notify: StockAuditNotifications,
   ) {}
 
   private async actor(user: AuthenticatedUser, scope: string[] | null): Promise<AuditActor> {
@@ -134,15 +136,15 @@ export class StockAuditController {
   @Patch('branches/:partId')
   @RequirePermissions('stock_audits.manage')
   @ResponseMessage('تم الحفظ')
-  updateBranch(@Param('partId', ParseUUIDPipe) partId: string, @Body() dto: UpdateAuditBranchDto, @BranchScope() scope: string[] | null) {
-    return this.service.updateBranch(partId, dto, scope);
+  updateBranch(@Param('partId', ParseUUIDPipe) partId: string, @Body() dto: UpdateAuditBranchDto, @CurrentUser('userId') actorId: string, @BranchScope() scope: string[] | null) {
+    return this.service.updateBranch(partId, dto, scope).then((r) => (this.notify.supervisor(partId, r.newSupervisor, actorId), r));
   }
 
   @Put('branches/:partId/assignees')
   @RequirePermissions('stock_audits.manage')
   @ResponseMessage('تم تكليف الموظفين بكل أوراق الفرع')
   assignBranch(@Param('partId', ParseUUIDPipe) partId: string, @Body() dto: AssignEmployeesDto, @CurrentUser('userId') actorId: string, @BranchScope() scope: string[] | null) {
-    return this.service.assignBranch(partId, dto, actorId, scope);
+    return this.service.assignBranch(partId, dto, actorId, scope).then((r) => (this.notify.assigned(r.assigned, actorId), r));
   }
 
   // ── sheets ──
@@ -188,7 +190,7 @@ export class StockAuditController {
   @RequirePermissions('stock_audits.manage')
   @ResponseMessage('تم حفظ المكلّفين')
   assignSheet(@Param('sheetId', ParseUUIDPipe) sheetId: string, @Body() dto: AssignEmployeesDto, @CurrentUser('userId') actorId: string, @BranchScope() scope: string[] | null) {
-    return this.service.assignSheet(sheetId, dto, actorId, scope);
+    return this.service.assignSheet(sheetId, dto, actorId, scope).then((r) => (this.notify.assigned(r.assigned, actorId), r));
   }
 
   @Patch('sheets/:sheetId')
@@ -234,7 +236,8 @@ export class StockAuditController {
   @RequirePermissions('stock_audits.count')
   @ResponseMessage('تم تسليم ورقة الجرد للاعتماد')
   async submit(@Param('sheetId', ParseUUIDPipe) sheetId: string, @Body() dto: SubmitSheetDto, @CurrentUser() user: AuthenticatedUser, @BranchScope() scope: string[] | null) {
-    return this.service.submit(sheetId, dto, await this.actor(user, scope));
+    const actor = await this.actor(user, scope);
+    return this.service.submit(sheetId, dto, actor).then((r) => (this.notify.submitted(sheetId, actor), r));
   }
 
   @Post('sheets/:sheetId/return')
@@ -242,7 +245,7 @@ export class StockAuditController {
   @RequirePermissions('stock_audits.approve')
   @ResponseMessage('تم إرجاع الورقة لإعادة العدّ')
   returnSheet(@Param('sheetId', ParseUUIDPipe) sheetId: string, @Body() dto: ReturnSheetDto, @CurrentUser('userId') actorId: string, @BranchScope() scope: string[] | null) {
-    return this.service.returnSheet(sheetId, dto, actorId, scope);
+    return this.service.returnSheet(sheetId, dto, actorId, scope).then((r) => (this.notify.returned(sheetId, actorId), r));
   }
 
   @Post('sheets/:sheetId/approve')
@@ -250,7 +253,7 @@ export class StockAuditController {
   @RequirePermissions('stock_audits.approve')
   @ResponseMessage('تم اعتماد ورقة الجرد وترحيل التسوية')
   async approve(@Param('sheetId', ParseUUIDPipe) sheetId: string, @Body() dto: ApproveSheetDto, @CurrentUser() user: AuthenticatedUser, @BranchScope() scope: string[] | null) {
-    return this.service.approve(sheetId, dto, await this.actor(user, scope));
+    return this.service.approve(sheetId, dto, await this.actor(user, scope)).then((r) => (this.notify.approved(sheetId, user.userId), r));
   }
 
   @Post('sheets/:sheetId/reverse')
@@ -258,6 +261,6 @@ export class StockAuditController {
   @RequirePermissions('stock_audits.reverse')
   @ResponseMessage('تم عكس ورقة الجرد وتسويتها')
   reverse(@Param('sheetId', ParseUUIDPipe) sheetId: string, @Body() dto: ReverseSheetDto, @CurrentUser('userId') actorId: string, @BranchScope() scope: string[] | null) {
-    return this.service.reverse(sheetId, dto, actorId, scope);
+    return this.service.reverse(sheetId, dto, actorId, scope).then((r) => (this.notify.reversed(sheetId, actorId), r));
   }
 }
