@@ -44,6 +44,7 @@ import { ProductCategoryModule } from './modules/product-category/product-catego
 import { ProductModule } from './modules/product/product.module';
 import { Product360Module } from './modules/product-360/product-360.module';
 import { SalesContractModule } from './modules/sales-contract/sales-contract.module';
+import { StockAuditModule } from './modules/stock-audit/stock-audit.module';
 import { CustomerModule } from './modules/customer/customer.module';
 import { SupplierModule } from './modules/supplier/supplier.module';
 import { StockModule } from './modules/stock/stock.module';
@@ -105,6 +106,7 @@ import { NotificationModule } from './modules/notification/notification.module';
     ProductModule,
     Product360Module,
     SalesContractModule,
+    StockAuditModule,
     CustomerModule,
     SupplierModule,
     StockModule,

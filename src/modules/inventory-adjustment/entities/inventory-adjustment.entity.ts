@@ -65,6 +65,17 @@ export class InventoryAdjustment extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   reversalJournalEntryId!: string | null;
 
+  // ── Origin (e.g. 'stock_audit' → the approved audit sheet) ──
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  sourceType!: string | null;
+
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  sourceId!: string | null;
+
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  sourceNumber!: string | null;
+
   @OneToMany(() => InventoryAdjustmentItem, (i) => i.adjustment, { cascade: true })
   items!: InventoryAdjustmentItem[];
 

@@ -68,6 +68,8 @@ export enum AppFeature {
   PRODUCTION_DATES = 'production_dates',
   /** Inside «أوامر التصنيع»: every branch's orders (not only the employee's branches). */
   PRODUCTION_ALL = 'production_all',
+  /** «الجرد»: count and submit the stock-audit sheets assigned to the employee. */
+  STOCK_AUDIT = 'stock_audit',
 }
 export const DEFAULT_APP_FEATURES: AppFeature[] = [AppFeature.ATTENDANCE, AppFeature.LEAVE, AppFeature.REQUESTS];
 

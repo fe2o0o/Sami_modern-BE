@@ -37,6 +37,6 @@ import { JournalEntryModule } from '../journal-entry/journal-entry.module';
   ],
   controllers: [InventoryAdjustmentController],
   providers: [InventoryAdjustmentService, InventoryAdjustmentPostingService],
-  exports: [InventoryAdjustmentService],
+  exports: [InventoryAdjustmentService, InventoryAdjustmentPostingService],
 })
 export class InventoryAdjustmentModule {}

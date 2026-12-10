@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, UseGuards, Headers } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, UseGuards, Headers } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
@@ -15,6 +15,9 @@ import { HrRequestService } from './hr-request.service';
 import { PortalService } from './portal.service';
 import { MySalesService } from './my-sales.service';
 import { ProductionPortalService } from './production-portal.service';
+import { AuditActor, StockAuditService } from '../stock-audit/stock-audit.service';
+import { StockAuditEntrySource } from '../stock-audit/stock-audit.enum';
+import { SaveCountsDto, SaveReasonsDto, SubmitSheetDto } from '../stock-audit/dto/stock-audit.dto';
 import { PermissionService } from './permission.service';
 import { PermissionBodyDto, PermissionPreviewQueryDto } from './dto/permission.dto';
 import { AppFeature, HrRequestStatus, LeaveRequestStatus, RequestSource, appFeaturesOf } from './attendance.enum';
@@ -44,7 +47,13 @@ export class EmployeePortalController {
     private readonly notifications: NotificationService,
     private readonly mfgNotify: ManufacturingNotifications,
     private readonly push: WebPushService,
+    private readonly stockAudit: StockAuditService,
   ) {}
+
+  /** The portal never shows system quantities or values (blind count). */
+  private auditActor(e: Employee): AuditActor {
+    return { userId: e.userId ?? null, employeeId: e.id, source: StockAuditEntrySource.PORTAL, scope: [], canManage: false, seeSystem: false };
+  }
 
   // ── «الإشعارات» — the signed-in employee's own inbox only (rows filtered by employee id) ──
   @Get('notifications')
@@ -151,6 +160,50 @@ export class EmployeePortalController {
     return this.productionPortal
       .move(e, id, stageId, action, dto)
       .then((r) => (this.mfgNotify.stageMoved(id, stageId, action, { userId: e.userId, label: e.name }), r));
+  }
+
+  // ── «الجرد» — only the sheets assigned to the employee (or their branch part as supervisor) ──
+  @Get('stock-audit/sheets')
+  @RequireAppFeature(AppFeature.STOCK_AUDIT)
+  @ApiOperation({ summary: 'أوراق الجرد المُسندة إليّ' })
+  stockAuditSheets(@CurrentEmployee() e: Employee) {
+    return this.stockAudit.mySheets(this.auditActor(e));
+  }
+
+  @Get('stock-audit/sheets/:id')
+  @RequireAppFeature(AppFeature.STOCK_AUDIT)
+  stockAuditSheet(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string) {
+    return this.stockAudit.sheetDetail(id, this.auditActor(e));
+  }
+
+  @Post('stock-audit/sheets/:id/start')
+  @HttpCode(200)
+  @RequireAppFeature(AppFeature.STOCK_AUDIT)
+  @ResponseMessage('بدأ العدّ')
+  stockAuditStart(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string) {
+    return this.stockAudit.start(id, this.auditActor(e));
+  }
+
+  @Put('stock-audit/sheets/:id/counts')
+  @RequireAppFeature(AppFeature.STOCK_AUDIT)
+  @ResponseMessage('تم حفظ الكميات')
+  stockAuditCounts(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SaveCountsDto) {
+    return this.stockAudit.saveCounts(id, dto, this.auditActor(e));
+  }
+
+  @Put('stock-audit/sheets/:id/reasons')
+  @RequireAppFeature(AppFeature.STOCK_AUDIT)
+  @ResponseMessage('تم الحفظ')
+  stockAuditReasons(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SaveReasonsDto) {
+    return this.stockAudit.saveReasons(id, dto, this.auditActor(e), false);
+  }
+
+  @Post('stock-audit/sheets/:id/submit')
+  @HttpCode(200)
+  @RequireAppFeature(AppFeature.STOCK_AUDIT)
+  @ResponseMessage('تم تسليم ورقة الجرد')
+  stockAuditSubmit(@CurrentEmployee() e: Employee, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SubmitSheetDto) {
+    return this.stockAudit.submit(id, dto, this.auditActor(e));
   }
 
   @Get('home')

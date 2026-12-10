@@ -6,6 +6,7 @@ import { inventory } from './inventory';
 import { masterData } from './master-data';
 import { settingsReports } from './settings-reports';
 import { attendance } from './attendance';
+import { stockAudit } from './stock-audit';
 
 /**
  * Arabic API message → English (see common/i18n/i18n.ts). One file per area:
@@ -26,4 +27,5 @@ export const EN: Record<string, string> = {
   ...masterData,
   ...settingsReports,
   ...attendance,
+  ...stockAudit,
 };

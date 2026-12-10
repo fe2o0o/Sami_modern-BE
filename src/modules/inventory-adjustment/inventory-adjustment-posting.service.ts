@@ -28,6 +28,15 @@ import {
 import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 import { JournalLineBuilder } from '../journal-entry/journal-line-builder';
 
+/** `inventory_adjustments.source_type` of adjustments created by an approved stock-audit sheet. */
+export const STOCK_AUDIT_SOURCE = 'stock_audit';
+
+/** Optional accounts for the variance side of the journal (fall back to the adjustment account). */
+export interface AdjustmentAccounts {
+  shortageAccountId?: string | null;
+  surplusAccountId?: string | null;
+}
+
 function round2(v: number): number {
   return Math.round((v + Number.EPSILON) * 100) / 100;
 }
@@ -48,169 +57,197 @@ export class InventoryAdjustmentPostingService {
   ) {}
 
   async post(id: string, actorId?: string, branchScope: string[] | null = null): Promise<InventoryAdjustment> {
-    return this.dataSource.transaction(async (manager) => {
-      const adjustment = await this.lock(manager, id);
-      if (!isWithinBranchScope(adjustment.branchId, branchScope)) {
-        throw new NotFoundException('لم يتم العثور على تسوية المخزون');
+    return this.dataSource.transaction((manager) => this.postWithin(id, manager, actorId, branchScope));
+  }
+
+  /**
+   * Posts a DRAFT adjustment inside the caller's transaction. The stock audit
+   * uses it to create + post a sheet's adjustment in the approval transaction,
+   * optionally with its own shortage / surplus accounts (else the adjustment account).
+   */
+  async postWithin(
+    id: string,
+    manager: EntityManager,
+    actorId?: string,
+    branchScope: string[] | null = null,
+    accounts: AdjustmentAccounts = {},
+  ): Promise<InventoryAdjustment> {
+    const adjustment = await this.lock(manager, id);
+    if (!isWithinBranchScope(adjustment.branchId, branchScope)) {
+      throw new NotFoundException('لم يتم العثور على تسوية المخزون');
+    }
+    if (adjustment.status !== InventoryAdjustmentStatus.DRAFT) {
+      throw new BadRequestException('لا يمكن ترحيل تسوية غير مسودة');
+    }
+    if (!adjustment.items?.length) throw new BadRequestException('لا يمكن ترحيل تسوية بدون أصناف');
+
+    const { fiscalYear } = await this.assertOpenPostingContext(
+      adjustment.fiscalYearId, adjustment.accountingPeriodId, adjustment.adjustmentDate, manager,
+    );
+    const settings = await manager.getRepository(AccountingSetting).findOne({ where: {} });
+    if (!settings) throw new BadRequestException('يجب ضبط إعدادات المحاسبة أولاً');
+    if (!settings.inventoryAdjustmentAccountId) {
+      throw new BadRequestException('حساب تسويات المخزون غير محدد في إعدادات المحاسبة');
+    }
+
+    const products = await this.loadProducts(adjustment.items.map((i) => i.productId), manager);
+    for (const item of adjustment.items) {
+      const product = products.get(item.productId);
+      if (!product) throw new BadRequestException('أحد المنتجات غير موجود');
+      if (!this.resolveInventoryAccount(product, settings)) {
+        throw new BadRequestException(`حساب المخزون للمنتج "${product.name}" غير محدد`);
       }
-      if (adjustment.status !== InventoryAdjustmentStatus.DRAFT) {
-        throw new BadRequestException('لا يمكن ترحيل تسوية غير مسودة');
+    }
+
+    const number = await this.sequenceService.nextDocumentNumber('ADJ', fiscalYear, manager);
+
+    // Apply stock per line, capturing DECREASE cost from the live average.
+    for (const item of adjustment.items) {
+      const line: StockLineInput = {
+        warehouseId: adjustment.warehouseId,
+        productId: item.productId,
+        productName: item.productName ?? undefined,
+        quantity: item.quantity,
+        unitCost: item.unitCost,
+      };
+      if (item.adjustmentType === AdjustmentType.INCREASE) {
+        await this.stockService.receive([line], manager, this.opts(number, adjustment, actorId));
+      } else {
+        const issued = await this.stockService.issue([line], manager, {
+          ...this.opts(number, adjustment, actorId),
+          allowNegative: true,
+        });
+        item.unitCost = issued[0].unitCost;
+        item.lineValue = issued[0].totalCost;
       }
-      if (!adjustment.items?.length) throw new BadRequestException('لا يمكن ترحيل تسوية بدون أصناف');
+    }
 
-      const { fiscalYear } = await this.assertOpenPostingContext(
-        adjustment.fiscalYearId, adjustment.accountingPeriodId, adjustment.adjustmentDate, manager,
-      );
-      const settings = await manager.getRepository(AccountingSetting).findOne({ where: {} });
-      if (!settings) throw new BadRequestException('يجب ضبط إعدادات المحاسبة أولاً');
-      if (!settings.inventoryAdjustmentAccountId) {
-        throw new BadRequestException('حساب تسويات المخزون غير محدد في إعدادات المحاسبة');
-      }
+    const totalValue = round2(
+      adjustment.items.reduce(
+        (s, i) => s + (i.adjustmentType === AdjustmentType.INCREASE ? i.lineValue : -i.lineValue),
+        0,
+      ),
+    );
 
-      const products = await this.loadProducts(adjustment.items.map((i) => i.productId), manager);
-      for (const item of adjustment.items) {
-        const product = products.get(item.productId);
-        if (!product) throw new BadRequestException('أحد المنتجات غير موجود');
-        if (!this.resolveInventoryAccount(product, settings)) {
-          throw new BadRequestException(`حساب المخزون للمنتج "${product.name}" غير محدد`);
-        }
-      }
+    const lines = this.buildJournalLines(adjustment, products, settings, number, accounts);
+    const journalEntry = await this.journalService.createSystemJournalEntry(
+      {
+        sourceType: JournalSourceType.INVENTORY_ADJUSTMENT,
+        sourceId: adjustment.id,
+        sourceNumber: number,
+        entryDate: adjustment.adjustmentDate,
+        fiscalYearId: adjustment.fiscalYearId,
+        accountingPeriodId: adjustment.accountingPeriodId,
+        branchId: adjustment.branchId,
+        description: `تسوية مخزون ${number}${adjustment.notes ? ` — ${adjustment.notes}` : ''}`,
+        lines,
+        actorId,
+      },
+      manager,
+    );
 
-      const number = await this.sequenceService.nextDocumentNumber('ADJ', fiscalYear, manager);
+    adjustment.adjustmentNumber = number;
+    adjustment.status = InventoryAdjustmentStatus.POSTED;
+    adjustment.totalValue = totalValue;
+    adjustment.journalEntryId = journalEntry.id;
+    adjustment.postedAt = new Date();
+    adjustment.postedBy = actorId ?? null;
+    adjustment.updatedBy = actorId ?? null;
 
-      // Apply stock per line, capturing DECREASE cost from the live average.
-      for (const item of adjustment.items) {
-        const line: StockLineInput = {
-          warehouseId: adjustment.warehouseId,
-          productId: item.productId,
-          productName: item.productName ?? undefined,
-          quantity: item.quantity,
-          unitCost: item.unitCost,
-        };
-        if (item.adjustmentType === AdjustmentType.INCREASE) {
-          await this.stockService.receive([line], manager, this.opts(number, adjustment, actorId));
-        } else {
-          const issued = await this.stockService.issue([line], manager, {
-            ...this.opts(number, adjustment, actorId),
-            allowNegative: true,
-          });
-          item.unitCost = issued[0].unitCost;
-          item.lineValue = issued[0].totalCost;
-        }
-      }
-
-      const totalValue = round2(
-        adjustment.items.reduce(
-          (s, i) => s + (i.adjustmentType === AdjustmentType.INCREASE ? i.lineValue : -i.lineValue),
-          0,
-        ),
-      );
-
-      const lines = this.buildJournalLines(adjustment, products, settings, number);
-      const journalEntry = await this.journalService.createSystemJournalEntry(
-        {
-          sourceType: JournalSourceType.INVENTORY_ADJUSTMENT,
-          sourceId: adjustment.id,
-          sourceNumber: number,
-          entryDate: adjustment.adjustmentDate,
-          fiscalYearId: adjustment.fiscalYearId,
-          accountingPeriodId: adjustment.accountingPeriodId,
-          branchId: adjustment.branchId,
-          description: `تسوية مخزون ${number}${adjustment.notes ? ` — ${adjustment.notes}` : ''}`,
-          lines,
-          actorId,
-        },
-        manager,
-      );
-
-      adjustment.adjustmentNumber = number;
-      adjustment.status = InventoryAdjustmentStatus.POSTED;
-      adjustment.totalValue = totalValue;
-      adjustment.journalEntryId = journalEntry.id;
-      adjustment.postedAt = new Date();
-      adjustment.postedBy = actorId ?? null;
-      adjustment.updatedBy = actorId ?? null;
-
-      await manager.getRepository(InventoryAdjustment).save(adjustment);
-      return this.reload(manager, id);
-    });
+    await manager.getRepository(InventoryAdjustment).save(adjustment);
+    return this.reload(manager, id);
   }
 
   async reverse(id: string, dto: ReverseInventoryAdjustmentDto, actorId?: string, branchScope: string[] | null = null): Promise<InventoryAdjustment> {
     return this.dataSource.transaction(async (manager) => {
       const adjustment = await this.lock(manager, id);
-      if (!isWithinBranchScope(adjustment.branchId, branchScope)) {
-        throw new NotFoundException('لم يتم العثور على تسوية المخزون');
+      if (adjustment.sourceType === STOCK_AUDIT_SOURCE) {
+        throw new BadRequestException(`هذه التسوية ناتجة عن الجرد ${adjustment.sourceNumber ?? ''} — اعكسها من ورقة الجرد`);
       }
-      if (adjustment.status === InventoryAdjustmentStatus.REVERSED) {
-        throw new ConflictException('التسوية معكوسة بالفعل');
-      }
-      if (adjustment.status !== InventoryAdjustmentStatus.POSTED) {
-        throw new BadRequestException('لا يمكن عكس تسوية غير مُرحّلة');
-      }
-      const period = await this.getOpenPeriod(dto.accountingPeriodId, manager);
-      this.assertDateWithin(dto.reversalDate, period.startDate, period.endDate,
-        'تاريخ العكس خارج نطاق الفترة المحاسبية المختارة');
-
-      const original = adjustment.journalEntryId
-        ? await this.journalService.findWithLines(adjustment.journalEntryId)
-        : null;
-      if (!original) throw new BadRequestException('تعذّر إيجاد القيد الأصلي للتسوية');
-
-      // Reverse stock: undo each line at its original cost.
-      for (const item of adjustment.items) {
-        const line: StockLineInput = {
-          warehouseId: adjustment.warehouseId,
-          productId: item.productId,
-          productName: item.productName ?? undefined,
-          quantity: item.quantity,
-          unitCost: item.unitCost,
-        };
-        if (item.adjustmentType === AdjustmentType.INCREASE) {
-          await this.stockService.issue([line], manager, {
-            ...this.opts(adjustment.adjustmentNumber, adjustment, actorId, dto.reversalDate),
-            allowNegative: true,
-          });
-        } else {
-          await this.stockService.receive([line], manager,
-            this.opts(adjustment.adjustmentNumber, adjustment, actorId, dto.reversalDate));
-        }
-      }
-
-      const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
-        accountId: l.accountId,
-        debit: l.credit,
-        credit: l.debit,
-        description: l.description ? `عكس: ${l.description}` : 'عكس تسوية مخزون',
-      }));
-      const reversalEntry = await this.journalService.createSystemJournalEntry(
-        {
-          sourceType: JournalSourceType.INVENTORY_ADJUSTMENT,
-          sourceId: adjustment.id,
-          sourceNumber: adjustment.adjustmentNumber,
-          entryDate: dto.reversalDate,
-          fiscalYearId: period.fiscalYearId,
-          accountingPeriodId: period.id,
-          branchId: adjustment.branchId,
-          description: `عكس تسوية مخزون ${adjustment.adjustmentNumber ?? ''} — ${dto.reason}`,
-          reversalOfJournalEntryId: original.id,
-          lines: reversalLines,
-          actorId,
-        },
-        manager,
-      );
-      await this.journalService.markEntryReversed(original.id, reversalEntry.id, dto.reason, actorId, manager);
-
-      adjustment.status = InventoryAdjustmentStatus.REVERSED;
-      adjustment.reversedAt = new Date();
-      adjustment.reversedBy = actorId ?? null;
-      adjustment.reversalReason = dto.reason;
-      adjustment.reversalJournalEntryId = reversalEntry.id;
-      adjustment.updatedBy = actorId ?? null;
-
-      await manager.getRepository(InventoryAdjustment).save(adjustment);
-      return this.reload(manager, id);
+      return this.reverseWithin(id, dto, manager, actorId, branchScope);
     });
+  }
+
+  /** Reverses a POSTED adjustment inside the caller's transaction (used by the stock audit). */
+  async reverseWithin(
+    id: string,
+    dto: ReverseInventoryAdjustmentDto,
+    manager: EntityManager,
+    actorId?: string,
+    branchScope: string[] | null = null,
+  ): Promise<InventoryAdjustment> {
+    const adjustment = await this.lock(manager, id);
+    if (!isWithinBranchScope(adjustment.branchId, branchScope)) {
+      throw new NotFoundException('لم يتم العثور على تسوية المخزون');
+    }
+    if (adjustment.status === InventoryAdjustmentStatus.REVERSED) {
+      throw new ConflictException('التسوية معكوسة بالفعل');
+    }
+    if (adjustment.status !== InventoryAdjustmentStatus.POSTED) {
+      throw new BadRequestException('لا يمكن عكس تسوية غير مُرحّلة');
+    }
+    const period = await this.getOpenPeriod(dto.accountingPeriodId, manager);
+    this.assertDateWithin(dto.reversalDate, period.startDate, period.endDate,
+      'تاريخ العكس خارج نطاق الفترة المحاسبية المختارة');
+
+    const original = adjustment.journalEntryId
+      ? await this.journalService.findWithLines(adjustment.journalEntryId)
+      : null;
+    if (!original) throw new BadRequestException('تعذّر إيجاد القيد الأصلي للتسوية');
+
+    // Reverse stock: undo each line at its original cost.
+    for (const item of adjustment.items) {
+      const line: StockLineInput = {
+        warehouseId: adjustment.warehouseId,
+        productId: item.productId,
+        productName: item.productName ?? undefined,
+        quantity: item.quantity,
+        unitCost: item.unitCost,
+      };
+      if (item.adjustmentType === AdjustmentType.INCREASE) {
+        await this.stockService.issue([line], manager, {
+          ...this.opts(adjustment.adjustmentNumber, adjustment, actorId, dto.reversalDate),
+          allowNegative: true,
+        });
+      } else {
+        await this.stockService.receive([line], manager,
+          this.opts(adjustment.adjustmentNumber, adjustment, actorId, dto.reversalDate));
+      }
+    }
+
+    const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
+      accountId: l.accountId,
+      debit: l.credit,
+      credit: l.debit,
+      description: l.description ? `عكس: ${l.description}` : 'عكس تسوية مخزون',
+    }));
+    const reversalEntry = await this.journalService.createSystemJournalEntry(
+      {
+        sourceType: JournalSourceType.INVENTORY_ADJUSTMENT,
+        sourceId: adjustment.id,
+        sourceNumber: adjustment.adjustmentNumber,
+        entryDate: dto.reversalDate,
+        fiscalYearId: period.fiscalYearId,
+        accountingPeriodId: period.id,
+        branchId: adjustment.branchId,
+        description: `عكس تسوية مخزون ${adjustment.adjustmentNumber ?? ''} — ${dto.reason}`,
+        reversalOfJournalEntryId: original.id,
+        lines: reversalLines,
+        actorId,
+      },
+      manager,
+    );
+    await this.journalService.markEntryReversed(original.id, reversalEntry.id, dto.reason, actorId, manager);
+
+    adjustment.status = InventoryAdjustmentStatus.REVERSED;
+    adjustment.reversedAt = new Date();
+    adjustment.reversedBy = actorId ?? null;
+    adjustment.reversalReason = dto.reason;
+    adjustment.reversalJournalEntryId = reversalEntry.id;
+    adjustment.updatedBy = actorId ?? null;
+
+    await manager.getRepository(InventoryAdjustment).save(adjustment);
+    return this.reload(manager, id);
   }
 
   // =========================================================
@@ -221,6 +258,7 @@ export class InventoryAdjustmentPostingService {
     products: Map<string, Product>,
     settings: AccountingSetting,
     number: string,
+    accounts: AdjustmentAccounts = {},
   ): JournalLineInput[] {
     const b = new JournalLineBuilder();
     const ref = `تسوية مخزون ${number}`;
@@ -230,9 +268,9 @@ export class InventoryAdjustmentPostingService {
       const inv = this.resolveInventoryAccount(products.get(item.productId)!, settings)!;
       if (item.adjustmentType === AdjustmentType.INCREASE) {
         b.add(inv, item.lineValue, 0, `زيادة مخزون — ${ref}`, dims);
-        b.add(adjAccount, 0, item.lineValue, `فروق زيادة مخزون — ${ref}`, dims);
+        b.add(accounts.surplusAccountId || adjAccount, 0, item.lineValue, `فروق زيادة مخزون — ${ref}`, dims);
       } else {
-        b.add(adjAccount, item.lineValue, 0, `فروق عجز مخزون — ${ref}`, dims);
+        b.add(accounts.shortageAccountId || adjAccount, item.lineValue, 0, `فروق عجز مخزون — ${ref}`, dims);
         b.add(inv, 0, item.lineValue, `عجز مخزون — ${ref}`, dims);
       }
     }

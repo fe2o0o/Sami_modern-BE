@@ -176,6 +176,7 @@ export class StockService {
     manager: EntityManager,
     opts: ApplyOpeningOptions,
   ): Promise<void> {
+    await this.assertNotFrozen(items, manager);
     const movementRepo = manager.getRepository(StockMovement);
     const stockRepo = manager.getRepository(WarehouseStock);
 
@@ -239,6 +240,7 @@ export class StockService {
     manager: EntityManager,
     opts: ApplyOpeningOptions,
   ): Promise<void> {
+    await this.assertNotFrozen(items, manager);
     const movementRepo = manager.getRepository(StockMovement);
     const stockRepo = manager.getRepository(WarehouseStock);
 
@@ -298,6 +300,7 @@ export class StockService {
     manager: EntityManager,
     opts: IssueOptions,
   ): Promise<IssuedLine[]> {
+    await this.assertNotFrozen(items, manager);
     const movementRepo = manager.getRepository(StockMovement);
     const stockRepo = manager.getRepository(WarehouseStock);
     const issued: IssuedLine[] = [];
@@ -388,6 +391,7 @@ export class StockService {
    * `quantity` / `avgCost` are untouched.
    */
   async receiveMadeToOrder(items: StockLineInput[], manager: EntityManager, opts: ReceiveOptions): Promise<void> {
+    await this.assertNotFrozen(items, manager);
     const movementRepo = manager.getRepository(StockMovement);
     const stockRepo = manager.getRepository(WarehouseStock);
     for (const item of items) {
@@ -427,6 +431,7 @@ export class StockService {
    * release to regular stock. Refuses more than is held.
    */
   async issueMadeToOrder(items: StockLineInput[], manager: EntityManager, opts: IssueOptions): Promise<IssuedLine[]> {
+    await this.assertNotFrozen(items, manager);
     const movementRepo = manager.getRepository(StockMovement);
     const stockRepo = manager.getRepository(WarehouseStock);
     const issued: IssuedLine[] = [];
@@ -477,6 +482,23 @@ export class StockService {
   }
 
   /** Warehouse policy flag «يسمح بالرصيد السالب». */
+  /**
+   * D1 of the stock audit: a sheet that is being counted with «تجميد المخزن» on
+   * blocks every stock movement of its warehouse until it is submitted.
+   */
+  private async assertNotFrozen(items: { warehouseId: string }[], manager: EntityManager): Promise<void> {
+    const ids = [...new Set(items.map((i) => i.warehouseId).filter(Boolean))];
+    if (!ids.length) return;
+    const rows: { sheet_number: string; name: string }[] = await manager.query(
+      `SELECT s.sheet_number, w.name FROM stock_audit_sheets s JOIN warehouses w ON w.id = s.warehouse_id
+        WHERE s.warehouse_id IN (${ids.map(() => '?').join(',')}) AND s.status = 'counting' AND s.freeze_stock = 1 AND s.deleted_at IS NULL LIMIT 1`,
+      ids,
+    );
+    if (rows.length) {
+      throw new BadRequestException(`المخزن «${rows[0].name}» مجمّد أثناء الجرد (${rows[0].sheet_number}) — لا يمكن تحريك مخزونه حتى تسليم ورقة الجرد`);
+    }
+  }
+
   private async warehouseAllowsNegative(warehouseId: string, manager: EntityManager): Promise<boolean> {
     const wh = await manager.getRepository(Warehouse).findOne({
       where: { id: warehouseId },
@@ -548,6 +570,7 @@ export class StockService {
     manager: EntityManager,
     opts: ReceiveOptions,
   ): Promise<void> {
+    await this.assertNotFrozen(items, manager);
     const movementRepo = manager.getRepository(StockMovement);
     const stockRepo = manager.getRepository(WarehouseStock);
 
