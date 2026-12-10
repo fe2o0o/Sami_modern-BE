@@ -68,6 +68,11 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
       null,
     );
     const tree = await audits.findOne(auditId, null);
+    const today = new Date().toISOString().slice(0, 10);
+    const inRange = await audits.findAll({ page: 1, perPage: 200, skip: 0, dateFrom: today, dateTo: today } as never, null);
+    expect((inRange as unknown as { items: { id: string }[] }).items.some((a) => a.id === auditId)).toBe(true);
+    const before = await audits.findAll({ page: 1, perPage: 200, skip: 0, dateTo: '2000-01-01' } as never, null);
+    expect((before as unknown as { items: { id: string }[] }).items.some((a) => a.id === auditId)).toBe(false);
     expect(tree.branches).toHaveLength(1);
     const sheetId = tree.branches[0].sheets[0].id;
 

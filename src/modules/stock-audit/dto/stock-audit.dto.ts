@@ -117,6 +117,17 @@ export class StockAuditQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID()
   branchId?: string;
+
+  /** Audit date = the planned date, else the day it was created. */
+  @ApiPropertyOptional({ example: '2026-12-01' })
+  @IsOptional()
+  @IsDateString({}, { message: 'التاريخ غير صحيح' })
+  dateFrom?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31' })
+  @IsOptional()
+  @IsDateString({}, { message: 'التاريخ غير صحيح' })
+  dateTo?: string;
 }
 
 export class AssignEmployeesDto {
