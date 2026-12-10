@@ -8,6 +8,7 @@ import { StockService } from '../src/modules/stock/stock.service';
 import { StockMovementType } from '../src/modules/stock/enums/stock.enum';
 import { StockAuditExcelService } from '../src/modules/stock-audit/stock-audit-excel.service';
 import { Workbook } from 'exceljs';
+import { StockAuditNotifications } from '../src/modules/notification/producers/stock-audit.notifications';
 
 /**
  * WRITES to the database in .env (run on a dev copy only):
@@ -26,6 +27,7 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
   let audits: StockAuditService;
   let stock: StockService;
   let excel: StockAuditExcelService;
+  let notify: StockAuditNotifications;
 
   beforeAll(async () => {
     app = await NestFactory.createApplicationContext(AppModule, { logger: false });
@@ -33,6 +35,7 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
     audits = app.get(StockAuditService);
     stock = app.get(StockService);
     excel = app.get(StockAuditExcelService);
+    notify = app.get(StockAuditNotifications);
   }, 120000);
 
   afterAll(async () => {
@@ -140,6 +143,30 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
     const [src] = await ds.query("SELECT COUNT(*) n FROM stock_audit_entries WHERE sheet_id = ? AND source = 'excel'", [sheetId]);
     expect(Number(src.n)).toBe(rest.length);
     await audits.submit(sheetId, {}, actor);
+
+    // Notifications: «assigned» reaches the employee's portal inbox, «submitted» the approvers.
+    const [emp]: { id: string }[] = await ds.query("SELECT id FROM employees WHERE deleted_at IS NULL LIMIT 1");
+    const waitRows = async (type: string) => {
+      for (let i = 0; i < 40; i++) {
+        const rows: { user_id: string | null; employee_id: string | null; link: string }[] = await ds.query(
+          'SELECT user_id, employee_id, link FROM notifications WHERE type = ? AND entity_id = ?', [type, sheetId]);
+        if (rows.length) return rows;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return [];
+    };
+    try {
+      await ds.query("UPDATE stock_audit_sheets SET status = 'counting' WHERE id = ?", [sheetId]); // assigned only for open counts
+      notify.assigned([{ sheetId, employeeIds: [emp.id] }], admin.id);
+      const assigned = await waitRows('stock_audit.assigned');
+      expect(assigned.some((r) => r.employee_id === emp.id && r.link === `/audit/${sheetId}`)).toBe(true);
+      await ds.query("UPDATE stock_audit_sheets SET status = 'submitted' WHERE id = ?", [sheetId]);
+      notify.submitted(sheetId, { userId: null });
+      const submitted = await waitRows('stock_audit.submitted');
+      expect(submitted.some((r) => r.user_id === admin.id)).toBe(true); // super-admin holds approve
+    } finally {
+      await ds.query("DELETE FROM notifications WHERE entity_id = ? AND type LIKE 'stock_audit.%'", [sheetId]);
+    }
 
     await expect(audits.approve(sheetId, {}, actor)).rejects.toThrow(/سبب الفرق/);
     await audits.saveReasons(sheetId, { lines: [{ lineId: a.id, reasonCode: StockAuditReason.DAMAGE }, { lineId: b.id, reasonCode: StockAuditReason.UNRECORDED_RECEIPT }] }, actor, true);

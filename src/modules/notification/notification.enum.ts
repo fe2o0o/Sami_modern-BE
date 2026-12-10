@@ -109,4 +109,11 @@ export enum NotificationType {
   INVENTORY_ADJUSTMENT_REVERSED = 'inventory_adjustment.reversed',
   STOCK_REORDER = 'stock.reorder',
   STOCK_OUT = 'stock.out',
+
+  // ── Stock audit (جرد المخزون) ──
+  STOCK_AUDIT_ASSIGNED = 'stock_audit.assigned',
+  STOCK_AUDIT_RETURNED = 'stock_audit.returned',
+  STOCK_AUDIT_SUBMITTED = 'stock_audit.submitted',
+  STOCK_AUDIT_APPROVED = 'stock_audit.approved',
+  STOCK_AUDIT_REVERSED = 'stock_audit.reversed',
 }

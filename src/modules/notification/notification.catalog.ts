@@ -71,6 +71,7 @@ export const NOTIFICATION_GROUPS: NotificationGroupDef[] = [
   { group: 'stock_transfer', module: 'inventory', labelAr: 'التحويلات بين المخازن' },
   { group: 'inventory_adjustment', module: 'inventory', labelAr: 'تسويات المخزون' },
   { group: 'stock_level', module: 'inventory', labelAr: 'مستوى المخزون' },
+  { group: 'stock_audit', module: 'inventory', labelAr: 'جرد المخزون' },
   { group: 'manufacturing_order', module: 'manufacturing', labelAr: 'أوامر التصنيع' },
   { group: 'manufacturing_stage', module: 'manufacturing', labelAr: 'مراحل التصنيع' },
   { group: 'manufacturing_wage', module: 'manufacturing', labelAr: 'أجور العمال' },
@@ -232,6 +233,30 @@ export const NOTIFICATION_CATALOG: NotificationEventDef[] = [
   staffEvent(NotificationType.STOCK_TRANSFER_REVERSED, 'stock_transfer', 'عكس تحويل مخزني', 'عند عكس تحويل مرحّل، مع السبب', ['stock_transfers.reverse']),
   staffEvent(NotificationType.INVENTORY_ADJUSTMENT_POSTED, 'inventory_adjustment', 'تسوية مخزون مرحّلة', 'عند ترحيل تسوية (زيادة أو عجز) — الأصناف والقيمة', ['inventory_adjustments.post']),
   staffEvent(NotificationType.INVENTORY_ADJUSTMENT_REVERSED, 'inventory_adjustment', 'عكس تسوية مخزون', 'عند عكس تسوية مرحّلة، مع السبب', ['inventory_adjustments.reverse']),
+  // ── stock audit: counters in the portal, approvers / managers in the ERP ──
+  {
+    type: NotificationType.STOCK_AUDIT_ASSIGNED,
+    group: 'stock_audit',
+    labelAr: 'تكليف بجرد مخزن',
+    descriptionAr: 'يُبلَّغ الموظف في «بوابة الموظف» عند تكليفه بورقة جرد أو تعيينه مشرفاً لجرد فرع',
+    permissions: [],
+    employeeAudience: true,
+    staffAudience: false,
+    defaults: EMPLOYEE_ON,
+  },
+  {
+    type: NotificationType.STOCK_AUDIT_RETURNED,
+    group: 'stock_audit',
+    labelAr: 'إرجاع ورقة جرد لإعادة العدّ',
+    descriptionAr: 'يُبلَّغ المكلّفون بالورقة ومشرف الفرع في «بوابة الموظف» عند إرجاعها، مع السبب',
+    permissions: [],
+    employeeAudience: true,
+    staffAudience: false,
+    defaults: EMPLOYEE_ON,
+  },
+  staffEvent(NotificationType.STOCK_AUDIT_SUBMITTED, 'stock_audit', 'ورقة جرد بانتظار الاعتماد', 'عند تسليم ورقة جرد — لأصحاب صلاحية اعتماد الجرد في فرعها', ['stock_audits.approve'], STAFF_ON),
+  staffEvent(NotificationType.STOCK_AUDIT_APPROVED, 'stock_audit', 'اعتماد ورقة جرد', 'عند اعتماد ورقة جرد وترحيل تسويتها — العجز والزيادة والصافي', ['stock_audits.manage'], STAFF_ON),
+  staffEvent(NotificationType.STOCK_AUDIT_REVERSED, 'stock_audit', 'عكس ورقة جرد', 'عند عكس ورقة جرد معتمدة وتسويتها، مع السبب', ['stock_audits.manage']),
 
   // ── manufacturing orders ──
   staffEvent(NotificationType.MANUFACTURING_ORDER_CREATED, 'manufacturing_order', 'أمر تصنيع جديد', 'عند إنشاء أمر تصنيع — يدوياً أو تلقائياً من فاتورة بيع لصنف تصنيع', ['manufacturing.view']),
