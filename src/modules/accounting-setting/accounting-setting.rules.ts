@@ -90,6 +90,20 @@ export const SETTING_ACCOUNT_RULES: SettingAccountRule[] = [
     subTypes: [AccountSubType.INVENTORY_ADJUSTMENT],
   },
   {
+    // Optional: stock-audit shortages (empty → the adjustment account).
+    key: 'stockAuditShortageAccountId',
+    label: 'حساب عجز الجرد',
+    accountType: AccountType.EXPENSE,
+    subTypes: [],
+  },
+  {
+    // Optional: stock-audit surpluses (empty → the adjustment account).
+    key: 'stockAuditSurplusAccountId',
+    label: 'حساب زيادة الجرد',
+    accountType: AccountType.REVENUE,
+    subTypes: [],
+  },
+  {
     key: 'manufacturingFeeAccountId',
     label: 'حساب رسوم التصنيع (داخلي)',
     accountType: AccountType.EXPENSE,

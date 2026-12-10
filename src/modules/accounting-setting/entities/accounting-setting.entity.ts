@@ -44,6 +44,14 @@ export class AccountingSetting extends BaseEntity {
   @Column({ type: 'varchar', length: 36, nullable: true })
   purchaseExpensesClearingAccountId!: string | null;
 
+  /** «عجز الجرد» — debit side of stock-audit shortages. Empty → adjustment account. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  stockAuditShortageAccountId!: string | null;
+
+  /** «زيادة الجرد» — credit side of stock-audit surpluses. Empty → adjustment account. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  stockAuditSurplusAccountId!: string | null;
+
   /** Credit account for the manufacturing fee on in-house production (labour /
    *  overhead / applied-manufacturing). For a factory order the fee credits the
    *  supplier control account instead. */

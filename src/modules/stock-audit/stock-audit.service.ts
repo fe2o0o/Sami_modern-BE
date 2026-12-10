@@ -10,6 +10,7 @@ import { Warehouse } from '../warehouse/entities/warehouse.entity';
 import { User } from '../user/entities/user.entity';
 import { FiscalYear } from '../fiscal-year/entities/fiscal-year.entity';
 import { AccountingPeriod } from '../accounting-period/entities/accounting-period.entity';
+import { AccountingSetting } from '../accounting-setting/entities/accounting-setting.entity';
 import { InventoryAdjustment } from '../inventory-adjustment/entities/inventory-adjustment.entity';
 import { InventoryAdjustmentItem } from '../inventory-adjustment/entities/inventory-adjustment-item.entity';
 import { AdjustmentType, InventoryAdjustmentStatus } from '../inventory-adjustment/enums/inventory-adjustment.enum';
@@ -482,6 +483,78 @@ export class StockAuditService {
     };
   }
 
+  /**
+   * Variance report of an audit (sheets in scope): every counted line whose
+   * count differs from the system, with its sheet / branch / warehouse.
+   * Values are always included — the controller allows it to approvers / managers only.
+   */
+  async variances(id: string, scope: BranchScope) {
+    const audit = await this.findOne(id, scope, true);
+    const sheets = audit.branches.flatMap((b) => b.sheets.map((s) => ({ ...s, branchName: b.branchName })));
+    const counted = sheets.filter((s) => s.status !== StockAuditSheetStatus.PENDING && s.status !== StockAuditSheetStatus.CANCELLED);
+    const lines = counted.length
+      ? await this.dataSource.getRepository(StockAuditLine).find({ where: { sheetId: In(counted.map((s) => s.id)) }, order: { lineNumber: 'ASC' } })
+      : [];
+    const sheetById = new Map(counted.map((s) => [s.id, s]));
+    return {
+      audit: { id: audit.id, auditNumber: audit.auditNumber, title: audit.title, status: audit.status, blind: audit.blind, createdAt: audit.createdAt },
+      sheets: sheets.map((s) => ({
+        id: s.id,
+        sheetNumber: s.sheetNumber,
+        branchName: s.branchName,
+        warehouseName: s.warehouseName,
+        status: s.status,
+        countDate: s.countDate,
+        linesCount: s.linesCount,
+        countedLines: s.countedLines,
+        varianceLines: s.varianceLines,
+        flaggedLines: s.flaggedLines,
+        shortageQty: s.shortageQty,
+        shortageValue: s.shortageValue,
+        surplusQty: s.surplusQty,
+        surplusValue: s.surplusValue,
+        netValue: s.netValue,
+        adjustmentNumber: s.adjustmentNumber,
+      })),
+      lines: lines
+        .filter((l) => l.countedQty !== null && Math.abs(l.varianceQty) > EPS)
+        .map((l) => {
+          const s = sheetById.get(l.sheetId)!;
+          return {
+            sheetId: l.sheetId,
+            sheetNumber: s.sheetNumber,
+            sheetStatus: s.status,
+            branchName: s.branchName,
+            warehouseName: s.warehouseName,
+            productCode: l.productCode,
+            barcode: l.barcode,
+            productName: l.productName,
+            unitName: l.unitName,
+            categoryName: l.categoryName,
+            location: l.location,
+            isExtra: l.isExtra,
+            expectedQty: l.expectedQty,
+            countedQty: l.countedQty,
+            varianceQty: l.varianceQty,
+            unitCost: l.unitCost,
+            varianceValue: l.varianceValue,
+            mtoFlag: l.mtoFlag,
+            reasonCode: l.reasonCode,
+            note: l.note,
+          };
+        }),
+    };
+  }
+
+  /** The sheet, after checking the actor may enter counts on it now (Excel preview). */
+  async countableSheet(sheetId: string, actor: AuditActor) {
+    const sheet = await this.dataSource.getRepository(StockAuditSheet).findOne({ where: { id: sheetId } });
+    if (!sheet) throw new NotFoundException('ورقة الجرد غير موجودة');
+    await this.assertCounter(sheet, actor, this.dataSource.manager);
+    if (sheet.status !== StockAuditSheetStatus.COUNTING) throw new BadRequestException('ورقة الجرد ليست في مرحلة العدّ');
+    return sheet;
+  }
+
   /** The entry trail of one line (ERP, system view only). */
   async lineEntries(sheetId: string, lineId: string, scope: BranchScope) {
     const sheet = await this.dataSource.getRepository(StockAuditSheet).findOne({ where: { id: sheetId } });
@@ -583,7 +656,7 @@ export class StockAuditService {
         if (l.productCode) byCode.set(l.productCode.toLowerCase(), l);
         if (l.barcode) byCode.set(l.barcode.toLowerCase(), l);
       }
-      const source = dto.scanned ? StockAuditEntrySource.SCAN : actor.source;
+      const source = dto.excel ? StockAuditEntrySource.EXCEL : dto.scanned ? StockAuditEntrySource.SCAN : actor.source;
       const touched: StockAuditLine[] = [];
 
       for (const e of dto.entries) {
@@ -809,7 +882,11 @@ export class StockAuditService {
             }),
           }),
         );
-        adjustment = await this.posting.postWithin(created.id, m, actor.userId ?? undefined, null);
+        const settings = await m.getRepository(AccountingSetting).findOne({ where: {} });
+        adjustment = await this.posting.postWithin(created.id, m, actor.userId ?? undefined, null, {
+          shortageAccountId: settings?.stockAuditShortageAccountId ?? undefined,
+          surplusAccountId: settings?.stockAuditSurplusAccountId ?? undefined,
+        });
         // A shortage leaves at the live average — carry the posted value back to the line.
         const posted = new Map(adjustment.items.map((i) => [i.productId, i]));
         for (const l of postable) {

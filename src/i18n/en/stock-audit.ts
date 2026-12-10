@@ -81,4 +81,10 @@ export const stockAudit: Record<string, string> = {
   'المخزن «{name}» مجمّد أثناء الجرد ({number}) — لا يمكن تحريك مخزونه حتى تسليم ورقة الجرد':
     'Warehouse «{name}» is frozen for a stock audit ({number}) — its stock cannot move until the audit sheet is submitted',
   'هذه التسوية ناتجة عن الجرد {number} — اعكسها من ورقة الجرد': 'This adjustment comes from stock audit {number} — reverse it from the audit sheet',
+  // ── Excel / reports ──
+  'الملف يخص ورقة جرد أخرى — نزّل ملف هذه الورقة': "This file belongs to another audit sheet — download this sheet's file",
+  'الملف فارغ': 'The file is empty',
+  'عمود «الكمية المعدودة» غير موجود في الملف': 'The file has no «Counted qty» column',
+  'يجب أن يحتوي الملف على عمود «كود الصنف» أو «الباركود»': 'The file must have a «Product code» or «Barcode» column',
+  'الملف أكبر من 5000 صف': 'The file has more than 5,000 rows',
 };

@@ -46,6 +46,13 @@ export class UpdateAccountingSettingDto {
   @AccountId()
   purchaseExpensesClearingAccountId?: string | null;
 
+  /** «عجز الجرد» / «زيادة الجرد» — stock-audit variances (optional). */
+  @AccountId()
+  stockAuditShortageAccountId?: string | null;
+
+  @AccountId()
+  stockAuditSurplusAccountId?: string | null;
+
   @AccountId()
   manufacturingFeeAccountId?: string | null;
 

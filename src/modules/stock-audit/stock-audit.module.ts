@@ -10,6 +10,7 @@ import { StockAuditLine } from './entities/stock-audit-line.entity';
 import { StockAuditEntry } from './entities/stock-audit-entry.entity';
 import { StockAuditController } from './stock-audit.controller';
 import { StockAuditService } from './stock-audit.service';
+import { StockAuditExcelService } from './stock-audit-excel.service';
 
 /** «جرد المخزون» — approved sheets post through the inventory-adjustment engine. */
 @Module({
@@ -19,7 +20,7 @@ import { StockAuditService } from './stock-audit.service';
     InventoryAdjustmentModule,
   ],
   controllers: [StockAuditController],
-  providers: [StockAuditService],
-  exports: [StockAuditService],
+  providers: [StockAuditService, StockAuditExcelService],
+  exports: [StockAuditService, StockAuditExcelService],
 })
 export class StockAuditModule {}

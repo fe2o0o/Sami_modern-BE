@@ -96,6 +96,7 @@ pending ──start──▶ counting ──submit──▶ submitted ──appr
 - **Download** per sheet (ERP and portal): columns `كود الصنف | الباركود | اسم الصنف | الوحدة | التصنيف | الموقع | الكمية المعدودة` (+ `كمية النظام` only when the sheet is **not** blind and the user has `approve`). A hidden column carries the line id; the file name carries the sheet number.
 - **Upload**: matches rows by line id, else product code, else barcode; mode **replace** or **add to current** (D6); preview with errors (unknown code, negative, text in quantity, product outside the warehouse) before saving; every accepted row becomes an entry with `source = excel`.
 - Also: download the **variance report** of a sheet / branch / whole audit (Excel + PDF).
+- **As built (Phase 2):** the download also has a very-hidden `meta` sheet with the sheet id, so a file from another sheet is refused. Upload is two calls: `POST …/excel/preview` (reads and matches, saves nothing) then the normal `PUT …/counts` with `excel: true`. Rows without a quantity are skipped; the same item twice is summed; a known product that is not on the sheet becomes a «وُجد على الرف» line (same rule as typing its code). The download needs `stock_audits.export` plus view or count. The variance report (`GET stock-audits/:id/variances`) needs view, export, and approve or manage; the FE builds the Excel (summary + lines) and PDF for a sheet, a branch, or the audit.
 
 ## 8. Reports — "each warehouse: which adjustment and for how much"
 
@@ -137,7 +138,7 @@ pending ──start──▶ counting ──submit──▶ submitted ──appr
 
 | Phase | Content |
 |---|---|
-| 1 — Audit core (ERP) | migration + permissions; create audit → branch parts → warehouse sheets; assign employees; start (snapshot); count in the ERP; submit; return; approve = post adjustment; reverse; audit / branch / sheet pages with per-warehouse adjustment and totals; EN i18n; e2e. |
-| 2 — Excel + reports | sheet Excel download / upload with preview; variance report (sheet / branch / audit) in Excel + PDF; reason codes; separate accounts. |
+| 1 — Audit core (ERP) ✅ | migration + permissions; create audit → branch parts → warehouse sheets; assign employees; start (snapshot); count in the ERP; submit; return; approve = post adjustment; reverse; audit / branch / sheet pages with per-warehouse adjustment and totals; EN i18n; e2e. |
+| 2 — Excel + reports ✅ | sheet Excel download / upload with preview; variance report (sheet / branch / audit) in Excel + PDF; reason codes; separate accounts (settings «حساب عجز الجرد» / «حساب زيادة الجرد», migration 1795900000000; empty → the adjustment account). |
 | 3 — Employee portal | «الجرد» section: my sheets, count screen with camera barcode, Excel, submit; notifications (assigned, returned → employee; submitted → approvers; approved → manager) + Web Push. |
 | 4 — Insight | inventory-dashboard accuracy section, Product 360 history, «not audited in N days» alerts, repeat an audit (copy branches / warehouses / assignees). |

@@ -1,4 +1,10 @@
-import { Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { EXCEL_UPLOAD_OPTIONS } from '../../common/excel/excel-upload.options';
+import { sendXlsx } from '../../common/excel/excel-download.util';
+import type { UploadedExcel } from '../../common/excel/excel.types';
+import { StockAuditExcelService } from './stock-audit-excel.service';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { BranchScope } from '../auth/decorators/branch-scope.decorator';
@@ -31,7 +37,10 @@ const has = (u: AuthenticatedUser, key: string) => u.isSuperAdmin || u.permissio
 @ApiBearerAuth('access-token')
 @Controller('stock-audits')
 export class StockAuditController {
-  constructor(private readonly service: StockAuditService) {}
+  constructor(
+    private readonly service: StockAuditService,
+    private readonly excel: StockAuditExcelService,
+  ) {}
 
   private async actor(user: AuthenticatedUser, scope: string[] | null): Promise<AuditActor> {
     return {
@@ -74,6 +83,14 @@ export class StockAuditController {
   @ApiOperation({ summary: 'قائمة عمليات الجرد' })
   findAll(@Query() q: StockAuditQueryDto, @BranchScope() scope: string[] | null) {
     return this.service.findAll(q, scope);
+  }
+
+  @Get(':id/variances')
+  @RequirePermissions('stock_audits.view', 'stock_audits.export')
+  @ApiOperation({ summary: 'تقرير فروق الجرد (كل الأوراق في النطاق)' })
+  variances(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser, @BranchScope() scope: string[] | null) {
+    if (!has(user, 'approve') && !has(user, 'manage')) throw new ForbiddenException('ليس لديك صلاحية لتنفيذ هذا الإجراء');
+    return this.service.variances(id, scope);
   }
 
   @Get(':id')
@@ -135,6 +152,30 @@ export class StockAuditController {
     if (!has(user, 'view') && !has(user, 'count')) throw new ForbiddenException('ليس لديك صلاحية لتنفيذ هذا الإجراء');
     const actor = await this.actor(user, has(user, 'view') ? scope : []);
     return this.service.sheetDetail(sheetId, actor);
+  }
+
+  @Get('sheets/:sheetId/excel')
+  @ApiOperation({ summary: 'تنزيل ورقة الجرد Excel للعدّ' })
+  async sheetExcel(@Param('sheetId', ParseUUIDPipe) sheetId: string, @CurrentUser() user: AuthenticatedUser, @BranchScope() scope: string[] | null, @Res() res: Response) {
+    if (!has(user, 'export') || (!has(user, 'view') && !has(user, 'count'))) throw new ForbiddenException('ليس لديك صلاحية لتنفيذ هذا الإجراء');
+    const actor = await this.actor(user, has(user, 'view') ? scope : []);
+    const { buffer, filename } = await this.excel.download(sheetId, actor);
+    sendXlsx(res, buffer, filename);
+  }
+
+  @Post('sheets/:sheetId/excel/preview')
+  @HttpCode(200)
+  @RequirePermissions('stock_audits.count')
+  @UseInterceptors(FileInterceptor('file', EXCEL_UPLOAD_OPTIONS))
+  @ApiOperation({ summary: 'معاينة ملف Excel للعدّ قبل الحفظ (لا يحفظ شيئاً)' })
+  async sheetExcelPreview(
+    @Param('sheetId', ParseUUIDPipe) sheetId: string,
+    @UploadedFile() file: UploadedExcel,
+    @Body('mode') mode: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @BranchScope() scope: string[] | null,
+  ) {
+    return this.excel.preview(sheetId, file, mode, await this.actor(user, scope));
   }
 
   @Get('sheets/:sheetId/lines/:lineId/entries')
