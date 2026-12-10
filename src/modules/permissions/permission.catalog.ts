@@ -26,6 +26,9 @@ export enum PermissionAction {
   CHANGE_REQUEST = 'change_request',
   MANAGE_TEMPLATES = 'manage_templates',
   VIEW_COST = 'view_cost',
+  // ── stock audit ──
+  COUNT = 'count',
+  EXPORT = 'export',
 }
 
 export const PERMISSION_ACTION_LABELS: Record<PermissionAction, string> = {
@@ -46,6 +49,8 @@ export const PERMISSION_ACTION_LABELS: Record<PermissionAction, string> = {
   [PermissionAction.CHANGE_REQUEST]: 'طلب تعديل',
   [PermissionAction.MANAGE_TEMPLATES]: 'إدارة القوالب',
   [PermissionAction.VIEW_COST]: 'عرض التكلفة',
+  [PermissionAction.COUNT]: 'العدّ والتسليم',
+  [PermissionAction.EXPORT]: 'تنزيل / رفع Excel',
 };
 
 export interface PermissionModuleDef {
@@ -175,6 +180,11 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
         module: 'stock_transfers',
         labelAr: 'التحويلات بين المخازن',
         actions: DOC,
+      },
+      {
+        module: 'stock_audits',
+        labelAr: 'جرد المخزون',
+        actions: [A.VIEW, A.MANAGE, A.COUNT, A.APPROVE, A.REVERSE, A.EXPORT],
       },
     ],
   },

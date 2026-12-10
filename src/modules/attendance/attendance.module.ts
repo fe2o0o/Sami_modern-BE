@@ -1,4 +1,5 @@
 import { ManufacturingModule } from '../manufacturing/manufacturing.module';
+import { StockAuditModule } from '../stock-audit/stock-audit.module';
 import { ProductionPortalService } from './production-portal.service';
 import { CompanyModule } from '../company/company.module';
 import { EmployeeModule } from '../employee/employee.module';
@@ -43,6 +44,7 @@ import { PermissionController } from './permission.controller';
     EmployeeModule, // EmployeeCommissionReportService → «مبيعاتي»
     HrModule, // AdvanceService: approved advance requests become employee advances
     ManufacturingModule, // «التصنيع» in the portal: stage progress by the operations supervisor
+    StockAuditModule, // «الجرد» in the portal: the employee's assigned sheets
     // Secrets are passed per call (the employee-app key is derived from jwt.secret).
     JwtModule.register({}),
   ],
