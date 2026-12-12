@@ -192,6 +192,9 @@ export class PurchaseInvoicePostingService {
         await this.cashSubledger.record(
           {
             cashAccountId: invoice.cashAccountId,
+            treasuryId: invoice.treasuryId,
+            bankAccountId: invoice.bankAccountId,
+            branchId: invoice.branchId,
             documentKind: 'purchase_invoice',
             amount: invoice.totalAmount,
             transactionDate: invoice.invoiceDate,
@@ -358,6 +361,9 @@ export class PurchaseInvoicePostingService {
         await this.cashSubledger.record(
           {
             cashAccountId: invoice.cashAccountId,
+            treasuryId: invoice.treasuryId,
+            bankAccountId: invoice.bankAccountId,
+            branchId: invoice.branchId,
             documentKind: 'purchase_invoice',
             amount: invoice.totalAmount,
             reversal: true,

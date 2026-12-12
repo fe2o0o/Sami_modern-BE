@@ -56,6 +56,18 @@ export class CreatePurchaseInvoiceDto {
   @IsUUID()
   cashAccountId?: string | null;
 
+  /** Cash purchase: the treasury it is paid from (its GL account becomes `cashAccountId`). */
+  @ApiPropertyOptional({ format: 'uuid', description: 'الخزنة المدفوع منها (شراء نقدي)' })
+  @IsOptional()
+  @IsUUID('4', { message: 'الخزنة غير صحيحة' })
+  treasuryId?: string | null;
+
+  /** Cash purchase: the bank account it is paid from (instead of a treasury). */
+  @ApiPropertyOptional({ format: 'uuid', description: 'الحساب البنكي المدفوع منه (شراء نقدي)' })
+  @IsOptional()
+  @IsUUID('4', { message: 'الحساب البنكي غير صحيح' })
+  bankAccountId?: string | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

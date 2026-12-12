@@ -132,6 +132,8 @@ export class PurchaseReturnService {
       accountingPeriodId: dto.accountingPeriodId,
       paymentType: invoice.paymentType,
       cashAccountId: invoice.cashAccountId,
+      treasuryId: invoice.treasuryId ?? null,
+      bankAccountId: invoice.bankAccountId ?? null,
       status: PurchaseReturnStatus.DRAFT,
       notes: dto.notes ?? null,
       createdBy: actorId ?? null,

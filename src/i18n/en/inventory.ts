@@ -148,4 +148,9 @@ export const inventory: Record<string, string> = {
   "العامل مكرر في مرحلة «{name}»": "The worker is repeated on stage «{name}»",
   "سعر العامل يجب أن يكون رقماً": "The worker's rate must be a number",
   "سعر العامل لا يمكن أن يكون سالباً": "The worker's rate cannot be negative",
+  // Negative-stock guards (C2, C3)
+  "لا يمكن عكس الفاتورة لأن عليها مردودات مشتريات مُرحّلة ({list}) — اعكس المردودات أولاً": "The invoice can not be reversed: it has posted purchase returns ({list}) — reverse them first",
+  "لا يمكن عكس الفاتورة لأن جزءاً من بضاعتها لم يعد في المخزن — {lines}. استخدم مردود مشتريات للكمية الموجودة": "The invoice can not be reversed: part of its goods is no longer in the warehouse — {lines}. Use a purchase return for the quantity on hand",
+  "لا يمكن ترحيل التسوية بالنقص لأن الكمية أكبر من الرصيد — {lines}": "The shortage adjustment can not be posted: the quantity exceeds the balance — {lines}",
+  "لا يمكن عكس التسوية بالزيادة لأن جزءاً من كميتها لم يعد في المخزن — {lines}": "The surplus adjustment can not be reversed: part of its quantity is no longer in the warehouse — {lines}",
 };

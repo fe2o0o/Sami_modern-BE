@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { Treasury } from '../treasury/entities/treasury.entity';
 import { BankAccount } from '../bank-account/entities/bank-account.entity';
@@ -17,10 +17,12 @@ export type CashDocumentKind =
 export interface CashSubledgerInput {
   /** The GL cash/bank account the document settles through. */
   cashAccountId: string | null | undefined;
-  /** The exact treasury / bank when several share one GL account (otherwise the
-   *  first one on `cashAccountId` is used). */
+  /** The exact treasury / bank when several share one GL account (otherwise it is
+   *  resolved from `cashAccountId` + `branchId`). */
   treasuryId?: string | null;
   bankAccountId?: string | null;
+  /** The document's branch: picks its own treasury when only the GL account is known. */
+  branchId?: string | null;
   documentKind: CashDocumentKind;
   amount: number;
   /** When true, records the OPPOSITE side (used on document reversal). */
@@ -41,9 +43,10 @@ export interface CashSubledgerInput {
  * WITHOUT creating any journal entry (the source document's own journal already
  * debits/credits the cash GL account; a second journal would double-count).
  *
- * The operational treasury/bank is resolved from the GL cash account via its
- * `accountId` mapping. If the cash account maps to no treasury/bank (a plain GL
- * cash account), this is a safe no-op — the general ledger is still correct.
+ * The operational treasury/bank is the one the document names; else it is resolved
+ * from the GL cash account (see `resolveCashbox` — branch-aware, refuses when
+ * ambiguous). If the cash account maps to no treasury/bank (a plain GL cash
+ * account), this is a safe no-op — the general ledger is still correct.
  *
  * Every method receives the caller's transaction `manager`, so the subledger row
  * commits atomically with the rest of the posting.
@@ -79,27 +82,83 @@ export class CashSubledgerService {
       );
       return;
     }
-    const treasury = await manager
-      .getRepository(Treasury)
-      .findOne({ where: input.treasuryId ? { id: input.treasuryId } : { accountId: input.cashAccountId } });
-    if (treasury) {
+    if (input.treasuryId) {
       await this.treasuryLedger.record(
-        { treasuryId: treasury.id, type: this.treasuryType(input.documentKind, reversal), ...base },
+        { treasuryId: input.treasuryId, type: this.treasuryType(input.documentKind, reversal), ...base },
         manager,
       );
       return;
     }
 
-    const bank = await manager
-      .getRepository(BankAccount)
-      .findOne({ where: { accountId: input.cashAccountId } });
-    if (bank) {
+    const box = await this.resolveCashbox(input, manager);
+    if (box?.kind === 'treasury') {
+      await this.treasuryLedger.record(
+        { treasuryId: box.id, type: this.treasuryType(input.documentKind, reversal), ...base },
+        manager,
+      );
+    } else if (box?.kind === 'bank') {
       await this.bankLedger.record(
-        { bankAccountId: bank.id, type: this.bankType(inflow, reversal), ...base },
+        { bankAccountId: box.id, type: this.bankType(inflow, reversal), ...base },
         manager,
       );
     }
     // else: GL cash account not tied to an operational treasury/bank — nothing to mirror.
+  }
+
+  /**
+   * The cashbook of a document that names only its GL cash account (older documents,
+   * or a cash account picked without a treasury). Several treasuries / banks can share
+   * one GL account, so the first one found is NOT good enough:
+   *  - a reversal goes back to the cashbook the original movement was recorded in;
+   *  - otherwise the document's branch decides (its one treasury on that account);
+   *  - more than one candidate → refused, the user must pick the treasury / bank.
+   * Null → the account is a plain GL cash account (nothing to mirror).
+   */
+  private async resolveCashbox(
+    input: CashSubledgerInput,
+    manager: EntityManager,
+  ): Promise<{ kind: 'treasury' | 'bank'; id: string } | null> {
+    const accountId = input.cashAccountId as string;
+
+    if (input.reversal) {
+      const [t]: { id: string }[] = await manager.query(
+        `SELECT tt.treasury_id AS id FROM treasury_transactions tt
+           JOIN treasuries t ON t.id = tt.treasury_id
+          WHERE tt.source_id = ? AND tt.source_type = ? AND tt.type <> ? AND t.account_id = ? AND tt.deleted_at IS NULL
+          ORDER BY tt.created_at LIMIT 1`,
+        [input.sourceId, input.sourceType, TreasuryTransactionType.REVERSAL, accountId],
+      );
+      if (t) return { kind: 'treasury', id: t.id };
+      const [b]: { id: string }[] = await manager.query(
+        `SELECT bt.bank_account_id AS id FROM bank_transactions bt
+           JOIN bank_accounts b ON b.id = bt.bank_account_id
+          WHERE bt.source_id = ? AND bt.source_type = ? AND bt.type <> ? AND b.account_id = ? AND bt.deleted_at IS NULL
+          ORDER BY bt.created_at LIMIT 1`,
+        [input.sourceId, input.sourceType, BankTransactionType.REVERSAL, accountId],
+      );
+      if (b) return { kind: 'bank', id: b.id };
+      // The original was never mirrored (plain GL account then) → nothing to undo.
+      return null;
+    }
+
+    const treasuries = await manager.getRepository(Treasury).find({ where: { accountId, isActive: true } });
+    if (treasuries.length) {
+      if (treasuries.length === 1) return { kind: 'treasury', id: treasuries[0].id };
+      const inBranch = input.branchId ? treasuries.filter((t) => t.branchId === input.branchId) : [];
+      if (inBranch.length === 1) return { kind: 'treasury', id: inBranch[0].id };
+      throw new BadRequestException(
+        `أكثر من خزنة تستخدم حساب النقدية المختار${inBranch.length > 1 ? ' في فرع المستند' : ''} (${(inBranch.length > 1 ? inBranch : treasuries).map((t) => t.name).join('، ')}) — اختر الخزنة`,
+      );
+    }
+
+    const banks = await manager.getRepository(BankAccount).find({ where: { accountId, isActive: true } });
+    if (banks.length === 1) return { kind: 'bank', id: banks[0].id };
+    if (banks.length > 1) {
+      throw new BadRequestException(
+        `أكثر من حساب بنكي يستخدم الحساب المختار (${banks.map((b) => b.bankName).join('، ')}) — اختر الحساب البنكي`,
+      );
+    }
+    return null;
   }
 
   /** Natural money direction of each document, flipped on reversal. */

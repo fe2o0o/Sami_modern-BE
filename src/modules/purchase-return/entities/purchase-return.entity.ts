@@ -51,6 +51,13 @@ export class PurchaseReturn extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   cashAccountId!: string | null;
 
+  /** The treasury / bank a CASH return is refunded into — the invoice's own. */
+  @Column({ type: 'uuid', nullable: true })
+  treasuryId!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  bankAccountId!: string | null;
+
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   subtotal!: number;
 

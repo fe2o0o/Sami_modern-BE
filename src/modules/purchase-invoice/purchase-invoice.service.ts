@@ -131,6 +131,8 @@ export class PurchaseInvoiceService {
     const items = await this.buildItems(dto.items, dto.warehouseId, branchScope);
     const { totals } = computeInvoice(this.toLineInputs(dto.items));
     const landedExpenses = await this.applyLandedExpenses(dto.landedExpenses ?? [], items);
+    const paymentType = dto.paymentType ?? PurchasePaymentType.CREDIT;
+    const cash = await this.resolveCashSource(paymentType, dto);
 
     const invoice = this.invoiceRepository.create({
       invoiceNumber: null,
@@ -142,8 +144,8 @@ export class PurchaseInvoiceService {
       warehouseId: dto.warehouseId,
       fiscalYearId: dto.fiscalYearId,
       accountingPeriodId: dto.accountingPeriodId,
-      paymentType: dto.paymentType ?? PurchasePaymentType.CREDIT,
-      cashAccountId: dto.cashAccountId ?? null,
+      paymentType,
+      ...cash,
       notes: dto.notes ?? null,
       status: PurchaseInvoiceStatus.DRAFT,
       subtotal: totals.subtotal,
@@ -158,6 +160,32 @@ export class PurchaseInvoiceService {
       items,
     });
     return this.invoiceRepository.save(invoice);
+  }
+
+  /**
+   * Where a CASH purchase is paid from: the treasury / bank picked (its GL account
+   * becomes the cash account), else a bare GL cash account (resolved to its cashbook
+   * at posting by branch). Credit → none.
+   */
+  private async resolveCashSource(
+    paymentType: PurchasePaymentType,
+    dto: { cashAccountId?: string | null; treasuryId?: string | null; bankAccountId?: string | null },
+  ): Promise<{ cashAccountId: string | null; treasuryId: string | null; bankAccountId: string | null }> {
+    if (paymentType !== PurchasePaymentType.CASH) return { cashAccountId: null, treasuryId: null, bankAccountId: null };
+    if (dto.treasuryId && dto.bankAccountId) throw new BadRequestException('اختر خزنة أو حساباً بنكياً واحداً للدفع');
+    if (dto.treasuryId) {
+      const t = await this.dataSource.getRepository(Treasury).findOne({ where: { id: dto.treasuryId } });
+      if (!t) throw new NotFoundException('الخزنة غير موجودة');
+      if (!t.isActive) throw new BadRequestException(`الخزنة «${t.name}» غير نشطة`);
+      return { cashAccountId: t.accountId, treasuryId: t.id, bankAccountId: null };
+    }
+    if (dto.bankAccountId) {
+      const b = await this.dataSource.getRepository(BankAccount).findOne({ where: { id: dto.bankAccountId } });
+      if (!b) throw new NotFoundException('الحساب البنكي غير موجود');
+      if (!b.isActive) throw new BadRequestException(`الحساب البنكي «${b.bankName}» غير نشط`);
+      return { cashAccountId: b.accountId, treasuryId: null, bankAccountId: b.id };
+    }
+    return { cashAccountId: dto.cashAccountId ?? null, treasuryId: null, bankAccountId: null };
   }
 
   async update(
@@ -180,7 +208,16 @@ export class PurchaseInvoiceService {
     if (dto.fiscalYearId) invoice.fiscalYearId = dto.fiscalYearId;
     if (dto.accountingPeriodId) invoice.accountingPeriodId = dto.accountingPeriodId;
     if (dto.paymentType) invoice.paymentType = dto.paymentType;
-    if (dto.cashAccountId !== undefined) invoice.cashAccountId = dto.cashAccountId ?? null;
+    if (dto.paymentType || dto.cashAccountId !== undefined || dto.treasuryId !== undefined || dto.bankAccountId !== undefined) {
+      Object.assign(
+        invoice,
+        await this.resolveCashSource(invoice.paymentType, {
+          cashAccountId: dto.cashAccountId !== undefined ? dto.cashAccountId : invoice.cashAccountId,
+          treasuryId: dto.treasuryId !== undefined ? dto.treasuryId : invoice.treasuryId,
+          bankAccountId: dto.bankAccountId !== undefined ? dto.bankAccountId : invoice.bankAccountId,
+        }),
+      );
+    }
     if (dto.notes !== undefined) invoice.notes = dto.notes ?? null;
     await this.assertHeaderRefs({
       supplierId: invoice.supplierId,
@@ -408,8 +445,21 @@ export class PurchaseInvoiceService {
     });
     // Landed expenses with the treasury / bank they are paid from (by name).
     const expenses = invoice.landedExpenses ?? [];
-    const tIds = expenses.map((e) => e.treasuryId).filter((v): v is string => !!v);
-    const bIds = expenses.map((e) => e.bankAccountId).filter((v): v is string => !!v);
+    // …and the cashbook the invoice itself is paid from: the one picked, else (older
+    // invoices) the one its posting actually moved.
+    let cashTreasuryId = invoice.treasuryId;
+    let cashBankId = invoice.bankAccountId;
+    if (invoice.paymentType === PurchasePaymentType.CASH && !cashTreasuryId && !cashBankId && invoice.journalEntryId) {
+      const [moved]: { t: string | null; b: string | null }[] = await this.dataSource.query(
+        `SELECT (SELECT tt.treasury_id FROM treasury_transactions tt WHERE tt.source_id = ? AND tt.deleted_at IS NULL ORDER BY tt.created_at LIMIT 1) t,
+                (SELECT bt.bank_account_id FROM bank_transactions bt WHERE bt.source_id = ? AND bt.deleted_at IS NULL ORDER BY bt.created_at LIMIT 1) b`,
+        [invoice.id, invoice.id],
+      );
+      cashTreasuryId = moved?.t ?? null;
+      cashBankId = cashTreasuryId ? null : moved?.b ?? null;
+    }
+    const tIds = [...expenses.map((e) => e.treasuryId), cashTreasuryId].filter((v): v is string => !!v);
+    const bIds = [...expenses.map((e) => e.bankAccountId), cashBankId].filter((v): v is string => !!v);
     const [ts, bs] = await Promise.all([
       tIds.length ? this.dataSource.getRepository(Treasury).find({ where: { id: In(tIds) }, withDeleted: true }) : [],
       bIds.length ? this.dataSource.getRepository(BankAccount).find({ where: { id: In(bIds) }, withDeleted: true }) : [],
@@ -424,6 +474,7 @@ export class PurchaseInvoiceService {
       landedExpenses: expenses.length
         ? expenses.map((e) => ({ ...e, paidFromName: fromName.get(e.treasuryId ?? e.bankAccountId ?? '') ?? null }))
         : null,
+      cashSourceName: fromName.get(cashTreasuryId ?? cashBankId ?? '') ?? null,
       supplierName: supplier?.name ?? null,
       warehouseName: warehouse?.name ?? null,
       branchName: branch?.name ?? null,

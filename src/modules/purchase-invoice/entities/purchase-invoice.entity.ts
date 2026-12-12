@@ -54,6 +54,14 @@ export class PurchaseInvoice extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   cashAccountId!: string | null;
 
+  /** The exact treasury / bank a CASH purchase pays from (several can share one GL
+   *  account). Null on older invoices → resolved from `cashAccountId` + branch. */
+  @Column({ type: 'uuid', nullable: true })
+  treasuryId!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  bankAccountId!: string | null;
+
   // ── Totals (server-authoritative) ──
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   subtotal!: number;
