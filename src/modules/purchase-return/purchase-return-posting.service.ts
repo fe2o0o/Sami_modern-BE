@@ -157,6 +157,9 @@ export class PurchaseReturnPostingService {
         await this.cashSubledger.record(
           {
             cashAccountId: ret.cashAccountId,
+            treasuryId: ret.treasuryId,
+            bankAccountId: ret.bankAccountId,
+            branchId: ret.branchId,
             documentKind: 'purchase_return',
             amount: ret.totalAmount,
             transactionDate: ret.returnDate,
@@ -277,6 +280,9 @@ export class PurchaseReturnPostingService {
         await this.cashSubledger.record(
           {
             cashAccountId: ret.cashAccountId,
+            treasuryId: ret.treasuryId,
+            bankAccountId: ret.bankAccountId,
+            branchId: ret.branchId,
             documentKind: 'purchase_return',
             amount: ret.totalAmount,
             reversal: true,

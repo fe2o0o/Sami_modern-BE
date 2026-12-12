@@ -323,4 +323,9 @@ export const finance: Record<string, string> = {
   'التحويل المباشر يحتاج عميلاً ومورّداً': 'A direct transfer needs a customer and a supplier',
   'تحويل مباشر {number} — من العميل {customer} إلى المورّد {supplier}': 'Direct transfer {number} — from customer {customer} to supplier {supplier}',
   'التحويل المباشر يكون في سند قبض من عميل فقط': 'A direct transfer is only for a receipt from a customer',
+  // Cash purchases / cashbook resolution (C4)
+  'اختر خزنة أو حساباً بنكياً واحداً للدفع': 'Pick one treasury or one bank account to pay from',
+  'أكثر من خزنة تستخدم حساب النقدية المختار ({names}) — اختر الخزنة': 'More than one treasury uses the chosen cash account ({names}) — choose the treasury',
+  'أكثر من خزنة تستخدم حساب النقدية المختار في فرع المستند ({names}) — اختر الخزنة': "More than one treasury of the document's branch uses the chosen cash account ({names}) — choose the treasury",
+  'أكثر من حساب بنكي يستخدم الحساب المختار ({names}) — اختر الحساب البنكي': 'More than one bank account uses the chosen account ({names}) — choose the bank account',
 };
