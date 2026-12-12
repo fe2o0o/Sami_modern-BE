@@ -9,6 +9,7 @@ import { SalesReturnService } from '../src/modules/sales-return/sales-return.ser
 import { SalesReturnPostingService } from '../src/modules/sales-return/sales-return-posting.service';
 import { businessToday } from '../src/common/utils/business-date.util';
 import { Treasury } from '../src/modules/treasury/entities/treasury.entity';
+import { SalesReturnReason } from '../src/modules/sales-return/enums/sales-return.enum';
 
 /**
  * WRITES to the database in .env (run on a dev copy only):
@@ -112,9 +113,10 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
 
     // 1) One unit back, default source → the invoice's first treasury (t1).
     const quick = app.get(QuickSalesReturnService);
-    const r1 = await quick.createAndPost({ salesInvoiceId: invoice.id, items: [{ salesInvoiceItemId: line.salesInvoiceItemId, quantity: 1 }] }, admin.id, null);
+    const r1 = await quick.createAndPost({ salesInvoiceId: invoice.id, reason: SalesReturnReason.WRONG_SIZE, items: [{ salesInvoiceItemId: line.salesInvoiceItemId, quantity: 1 }] }, admin.id, null);
     expect(r1.status).toBe('posted');
     expect(r1.treasuryId).toBe(t1.id);
+    expect(r1.reason).toBe('wrong_size');
     near(r1.totalAmount, 100);
     near((await cashbook(t1.id, r1.id)).out, 100);
     near((await cashbook(t2.id, r1.id)).out, 0);

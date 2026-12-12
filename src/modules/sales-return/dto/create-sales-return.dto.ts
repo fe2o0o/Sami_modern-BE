@@ -5,6 +5,7 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -12,7 +13,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { ReturnManufacturingAction } from '../enums/sales-return.enum';
+import { ReturnManufacturingAction, SALES_RETURN_REASONS, SalesReturnReason } from '../enums/sales-return.enum';
 
 export class SalesReturnItemDto {
   @ApiProperty({ format: 'uuid', description: 'سطر الفاتورة الأصلية المُرتجَع منه' })
@@ -54,6 +55,12 @@ export class CreateSalesReturnDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID('4', { message: 'يجب اختيار الفترة المحاسبية' })
   accountingPeriodId!: string;
+
+  /** Why the customer returned the goods (the screens require it; the API keeps it optional). */
+  @ApiPropertyOptional({ enum: SALES_RETURN_REASONS, description: 'سبب المرتجع' })
+  @IsOptional()
+  @IsIn(SALES_RETURN_REASONS, { message: 'سبب المرتجع غير صحيح' })
+  reason?: SalesReturnReason | null;
 
   @ApiPropertyOptional()
   @IsOptional()

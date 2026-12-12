@@ -294,4 +294,6 @@ export const sales: Record<string, string> = {
   "الخزنة «{name}» غير نشطة": "Treasury «{name}» is inactive",
   "الحساب البنكي «{name}» غير نشط": "Bank account «{name}» is inactive",
   "نوع البيع غير صحيح": "Invalid sale type",
+  "سبب المرتجع غير صحيح": "Invalid return reason",
+  "سبب المرتجع": "Return reason",
 };

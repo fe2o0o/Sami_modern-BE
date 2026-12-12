@@ -2,7 +2,7 @@ import { Column, Entity, Index, OneToMany } from 'typeorm';
 import { BaseEntity } from '../../../shared/entities/base.entity';
 import { numericTransformer } from '../../../shared/transformers/numeric.transformer';
 import { SalesPaymentType } from '../../sales-invoice/enums/sales-invoice.enum';
-import { SalesReturnStatus } from '../enums/sales-return.enum';
+import { SalesReturnReason, SalesReturnStatus } from '../enums/sales-return.enum';
 import { SalesReturnItem } from './sales-return-item.entity';
 
 /**
@@ -86,6 +86,11 @@ export class SalesReturn extends BaseEntity {
   @Index()
   @Column({ type: 'enum', enum: SalesReturnStatus, default: SalesReturnStatus.DRAFT })
   status!: SalesReturnStatus;
+
+  /** Why the customer returned the goods (null = saved before the field existed). */
+  @Index('IDX_sales_returns_reason')
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  reason!: SalesReturnReason | null;
 
   @Column({ type: 'text', nullable: true })
   notes!: string | null;
