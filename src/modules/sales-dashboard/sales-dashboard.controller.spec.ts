@@ -19,6 +19,7 @@ describe('SalesDashboardController permissions', () => {
     ['customers', [SALES_DASHBOARD, 'sales_invoices.view', 'customers.view']],
     ['receivables', [SALES_DASHBOARD, 'sales_invoices.view', 'customers.view']],
     ['deliveries', [SALES_DASHBOARD, 'sales_deliveries.view']],
+    ['returns', [SALES_DASHBOARD, 'sales_invoices.view', 'sales_returns.view']],
   ] as const)('%s requires %j', (handler, keys) => {
     expect(required(handler)).toEqual(keys);
   });
