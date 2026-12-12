@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { IsDateString, IsEnum, IsIn, IsOptional, IsUUID } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { SalesInvoiceStatus } from '../enums/sales-invoice.enum';
 
@@ -49,4 +49,10 @@ export class SalesInvoiceQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4', { message: 'معرّف الموظف غير صالح' })
   employeeId?: string;
+
+  /** quick = «بيع سريع» invoices only; regular = everything else. */
+  @ApiPropertyOptional({ enum: ['quick', 'regular'], description: 'نوع البيع: بيع سريع / عادي' })
+  @IsOptional()
+  @IsIn(['quick', 'regular'], { message: 'نوع البيع غير صحيح' })
+  saleKind?: 'quick' | 'regular';
 }
