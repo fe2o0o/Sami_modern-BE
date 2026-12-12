@@ -8,6 +8,7 @@ import { FinancialCenterLiquidityService } from '../src/modules/financial-center
 import { SalesDashboardQueryDto } from '../src/modules/sales-dashboard/dto/sales-dashboard-query.dto';
 import { SalesDashboardService } from '../src/modules/sales-dashboard/sales-dashboard.service';
 import { SalesFulfilmentService } from '../src/modules/sales-dashboard/sales-fulfilment.service';
+import { SalesReturnsService } from '../src/modules/sales-dashboard/sales-returns.service';
 
 /**
  * READ-ONLY reconciliation of the sales dashboard against a real database
@@ -25,6 +26,7 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.05
   let ds: DataSource;
   let sales: SalesDashboardService;
   let fulfilment: SalesFulfilmentService;
+  let returns: SalesReturnsService;
   let profitLoss: ProfitLossReportService;
   const q = () => Object.assign(new SalesDashboardQueryDto(), { dateFrom: from, dateTo: to, compare: 'previous' });
 
@@ -36,6 +38,7 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.05
     const liquidity = new FinancialCenterLiquidityService(ds, ledger);
     sales = new SalesDashboardService(ds, ledger, liquidity);
     fulfilment = new SalesFulfilmentService(ds, ledger, productIncome);
+    returns = new SalesReturnsService(ds, ledger);
   }, 60000);
 
   afterAll(async () => {
@@ -90,5 +93,25 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.05
       expect(i.paidAmount! + i.returnedAmount! + i.remainingAmount!).toBeLessThanOrEqual(i.totalAmount + 0.01);
       expect(i.remainingAmount).toBeGreaterThanOrEqual(0);
     }
+  }, 60000);
+
+  it('returns section: every breakdown adds up to the returns of the performance section and the P&L', async () => {
+    const [ret, perf, prod] = await Promise.all([returns.returns(q(), null), sales.performance(q(), null), fulfilment.products(q(), null)]);
+    const value = ret.summary.value.value!;
+    near(value, perf.kpis.returns.value!);
+    near(value, prod.summary.returns);
+    if (ret.summary.returnRate.value != null) near(ret.summary.returnRate.value, perf.kpis.returnRate.value!);
+    near(ret.trend.reduce((s, t) => s + t.value, 0), value);
+    expect(ret.trend.reduce((s, t) => s + t.count, 0)).toBe(ret.summary.count.value);
+    near(ret.byBranch.reduce((s, b) => s + b.value, 0), value);
+    near(ret.byCategory.reduce((s, c) => s + c.value, 0), value);
+    near(ret.age.reduce((s, a) => s + a.value, 0), value);
+    near(ret.handling.payment.reduce((s, p) => s + p.value, 0), value);
+    near(ret.handling.payment.reduce((s, p) => s + p.totalWithVat, 0), ret.summary.totalWithVat);
+    near(ret.handling.saleKind.reduce((s, k) => s + k.value, 0), value);
+    near(ret.handling.disposition.reduce((s, d) => s + d.value, 0), value);
+    near(ret.handling.refunds.reduce((s, r) => s + r.totalWithVat, 0), ret.handling.payment.find((p) => p.paymentType === 'cash')!.totalWithVat);
+    expect(ret.lines.length).toBe(Math.min(ret.totalLines, 500));
+    for (const p of ret.highReturnRate) expect(p.returnRatePct!).toBeGreaterThanOrEqual(ret.thresholds.highReturnRatePct);
   }, 60000);
 });

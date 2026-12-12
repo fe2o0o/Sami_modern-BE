@@ -154,6 +154,37 @@ export function isDelayed(open: boolean, expected: string | null, today: string)
   return open && !!expected && expected < today;
 }
 
+/** A product is flagged when this share of its sold quantity came back… */
+export const HIGH_RETURN_RATE_PCT = 10;
+/** …and at least this much of it was sold in the period (same unit) — a 1-of-1 return is noise. */
+export const MIN_SOLD_FOR_RETURN_RATE = 5;
+
+/**
+ * Return rate of one product in one unit = returned ÷ sold quantity of the
+ * same period (%). Null when nothing was sold in the period (e.g. a return of
+ * an older invoice). May pass 100% when older sales come back.
+ */
+export function productReturnRate(returnedQty: number, soldQty: number): number | null {
+  return soldQty > EPS ? round2((returnedQty / soldQty) * 100) : null;
+}
+
+/** High return rate: at least HIGH_RETURN_RATE_PCT of a product sold at least MIN_SOLD_FOR_RETURN_RATE times. */
+export function isHighReturnRate(returnedQty: number, soldQty: number): boolean {
+  const rate = productReturnRate(returnedQty, soldQty);
+  return rate != null && soldQty >= MIN_SOLD_FOR_RETURN_RATE - EPS && rate >= HIGH_RETURN_RATE_PCT - EPS;
+}
+
+/** Time from invoice to return, in the order the dashboard shows them. */
+export const RETURN_AGE_BUCKETS = ['0-7', '8-30', '31-90', '90+'] as const;
+export type ReturnAgeBucket = (typeof RETURN_AGE_BUCKETS)[number];
+
+export function returnAgeBucket(days: number): ReturnAgeBucket {
+  if (days <= 7) return '0-7';
+  if (days <= 30) return '8-30';
+  if (days <= 90) return '31-90';
+  return '90+';
+}
+
 /**
  * Paid / returned / remaining of one POSTED invoice. `openAmount` is the part
  * of the invoice still unsettled in the customer's FIFO position (receipts and

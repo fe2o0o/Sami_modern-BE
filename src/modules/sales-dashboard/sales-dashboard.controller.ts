@@ -6,6 +6,7 @@ import type { BranchScope as BranchScopeType } from '../../common/utils/branch-s
 import { SalesDashboardQueryDto } from './dto/sales-dashboard-query.dto';
 import { SalesDashboardService } from './sales-dashboard.service';
 import { SalesFulfilmentService } from './sales-fulfilment.service';
+import { SalesReturnsService } from './sales-returns.service';
 
 /** Opens the dashboard's Sales tab; every endpoint also needs its data permission. */
 export const SALES_DASHBOARD = 'sales_dashboard.view';
@@ -15,7 +16,8 @@ export const SALES_DASHBOARD = 'sales_dashboard.view';
  * One endpoint per data family; every endpoint takes the same filters
  * (period / branch / comparison, as the Financial Center) and is limited to the
  * caller's branches. Customer balances need the customers permission too;
- * delivery figures need the delivery-orders permission.
+ * delivery figures need the delivery-orders permission; return analytics need
+ * the sales-returns permission.
  */
 @ApiTags('Sales Dashboard')
 @ApiBearerAuth('access-token')
@@ -24,6 +26,7 @@ export class SalesDashboardController {
   constructor(
     private readonly sales: SalesDashboardService,
     private readonly fulfilment: SalesFulfilmentService,
+    private readonly salesReturns: SalesReturnsService,
   ) {}
 
   @Get('performance')
@@ -87,6 +90,19 @@ export class SalesDashboardController {
     @BranchScope() scope: BranchScopeType,
   ) {
     return this.fulfilment.deliveries(q, scope);
+  }
+
+  @Get('returns')
+  @RequirePermissions(SALES_DASHBOARD, 'sales_invoices.view', 'sales_returns.view')
+  @ApiOperation({
+    summary:
+      'مرتجعات المبيعات: القيمة والنسبة والربح الضائع، الاتجاه، الأصناف والعملاء والمندوبين والفروع، مدة الإرجاع وطريقة التعامل',
+  })
+  returns(
+    @Query() q: SalesDashboardQueryDto,
+    @BranchScope() scope: BranchScopeType,
+  ) {
+    return this.salesReturns.returns(q, scope);
   }
 
   @Get('activity')

@@ -8,6 +8,9 @@ import {
   highValueSet,
   invoiceSettlement,
   isDelayed,
+  isHighReturnRate,
+  productReturnRate,
+  returnAgeBucket,
   salesTotals,
 } from './sales-dashboard-math';
 
@@ -105,5 +108,24 @@ describe('sales dashboard math', () => {
     expect(invoiceSettlement(90000, 50000, 30000)).toEqual({ paid: 10000, returned: 30000, remaining: 50000 });
     // fully returned
     expect(invoiceSettlement(1000, 0, 1000)).toEqual({ paid: 0, returned: 1000, remaining: 0 });
+  });
+
+  describe('returns', () => {
+    it('product return rate = returned ÷ sold quantity of the period (null when nothing sold)', () => {
+      expect(productReturnRate(2, 8)).toBe(25);
+      expect(productReturnRate(3, 2)).toBe(150);
+      expect(productReturnRate(1, 0)).toBeNull();
+    });
+
+    it('flags a high rate only from 10% of at least 5 sold', () => {
+      expect(isHighReturnRate(1, 10)).toBe(true);
+      expect(isHighReturnRate(1, 11)).toBe(false);
+      expect(isHighReturnRate(1, 4)).toBe(false); // 25% but too few sold
+      expect(isHighReturnRate(1, 0)).toBe(false);
+    });
+
+    it('buckets the days from invoice to return', () => {
+      expect([0, 7, 8, 30, 31, 90, 91].map(returnAgeBucket)).toEqual(['0-7', '0-7', '8-30', '8-30', '31-90', '31-90', '90+']);
+    });
   });
 });
