@@ -55,6 +55,14 @@ export class SalesReturn extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   cashAccountId!: string | null;
 
+  /** The exact treasury / bank the refund leaves (several can share one GL account).
+   *  Null on older returns → the first one on `cashAccountId`. */
+  @Column({ type: 'uuid', nullable: true })
+  treasuryId!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  bankAccountId!: string | null;
+
   // ── Totals (of the returned amounts) ──
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   subtotal!: number;

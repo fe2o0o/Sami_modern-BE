@@ -6,6 +6,7 @@ import { SalesReturnCommission } from './entities/sales-return-commission.entity
 import { SalesReturnService } from './sales-return.service';
 import { SalesReturnPostingService } from './sales-return-posting.service';
 import { SalesReturnController } from './sales-return.controller';
+import { QuickSalesReturnService } from './quick-sales-return.service';
 import { SalesInvoice } from '../sales-invoice/entities/sales-invoice.entity';
 import { SalesInvoiceItem } from '../sales-invoice/entities/sales-invoice-item.entity';
 import { Product } from '../product/entities/product.entity';
@@ -48,7 +49,7 @@ import { ManufacturingModule } from '../manufacturing/manufacturing.module';
     ManufacturingModule,
   ],
   controllers: [SalesReturnController],
-  providers: [SalesReturnService, SalesReturnPostingService],
+  providers: [SalesReturnService, SalesReturnPostingService, QuickSalesReturnService],
   exports: [SalesReturnService, SalesReturnPostingService],
 })
 export class SalesReturnModule {}
