@@ -37,8 +37,11 @@ const routes: Route[] = [
   [/SELECT COUNT\(\*\) n FROM sales_return_items/, () => [{ n: '3' }]],
   [/TRIM\(COALESCE\(sr\.notes/, () => [{ n: '1' }]],
   [/ORDER BY sr\.return_date DESC/, () => [
-    { rid: 'R1', rnum: 'SR-1', d: '2026-12-02', cid: 'WALK', cname: 'عميل نقدي', cname_en: null, walk: ' محمد ', iid: 'I1', inum: 'SI-1', idate: '2026-11-29', quick: 1, pt: 'cash', pid: 'P1', nm: 'كرسي', nm_en: 'Chair', un: 'قطعة', qty: '1', val: '100', notes: '  ' },
+    { rid: 'R1', rnum: 'SR-1', d: '2026-12-02', cid: 'WALK', cname: 'عميل نقدي', cname_en: null, walk: ' محمد ', iid: 'I1', inum: 'SI-1', idate: '2026-11-29', quick: 1, pt: 'cash', pid: 'P1', nm: 'كرسي', nm_en: 'Chair', un: 'قطعة', qty: '1', val: '100', reason: 'delay', notes: '  ' },
   ]],
+  // reasons: one older return without a reason
+  [/SUM\(sr\.taxable_amount\) val FROM sales_returns sr\s+WHERE .*GROUP BY sr\.reason/s, () => [{ r: 'wrong_size', n: '1', val: '200' }, { r: null, n: '1', val: '100' }]],
+  [/GROUP BY sr\.reason/, () => [{ r: 'wrong_size', lp: '90' }, { r: null, lp: '30' }]],
   // period figures
   [/SELECT DATE_FORMAT\(sr\.return_date/, (_s, p) => (current(p) ? [{ d: '2026-12-02', n: '2', val: '300' }] : [{ d: '2026-11-05', n: '1', val: '100' }])],
   [/SELECT DATE_FORMAT\(si\.invoice_date/, (_s, p) => (current(p) ? [{ d: '2026-12-01', val: '3000' }] : [{ d: '2026-11-01', val: '2000' }])],
@@ -156,11 +159,25 @@ describe('SalesReturnsService', () => {
     ]);
   });
 
+  it('reports every reason in a fixed order, older returns as unspecified', async () => {
+    const { ds } = stubDataSource(routes);
+    const r = await new SalesReturnsService(ds, ledger).returns(q, null);
+    expect(r.byReason.map((x) => [x.reason, x.count, x.value, x.lostProfit])).toEqual([
+      ['manufacturing_defect', 0, 0, 0],
+      ['wrong_size', 1, 200, 90],
+      ['delay', 0, 0, 0],
+      ['changed_mind', 0, 0, 0],
+      ['other', 0, 0, 0],
+      ['unspecified', 1, 100, 30],
+    ]);
+    expect(r.summary).toMatchObject({ withReason: 1, topReason: 'wrong_size' });
+  });
+
   it('lists return lines with the walk-in name and trims empty notes', async () => {
     const { ds } = stubDataSource(routes);
     const r = await new SalesReturnsService(ds, ledger).returns(q, null);
     expect(r.totalLines).toBe(3);
-    expect(r.lines[0]).toMatchObject({ customerName: 'محمد', walkIn: true, quickSale: true, notes: null, invoiceDate: '2026-11-29' });
+    expect(r.lines[0]).toMatchObject({ reason: 'delay', customerName: 'محمد', walkIn: true, quickSale: true, notes: null, invoiceDate: '2026-11-29' });
   });
 
   it('applies the branch and the caller scope to every query', async () => {

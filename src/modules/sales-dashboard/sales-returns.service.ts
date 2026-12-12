@@ -4,6 +4,7 @@ import { BranchScope } from '../../common/utils/branch-scope.util';
 import { FinancialCenterLedgerService } from '../financial-center/financial-center-ledger.service';
 import { changePct } from '../financial-center/financial-center-math';
 import { QUICK_SALE_CUSTOMER_CODE } from '../sales-invoice/quick-sale.service';
+import { SALES_RETURN_REASONS, SalesReturnReason } from '../sales-return/enums/sales-return.enum';
 import { SalesDashboardQueryDto } from './dto/sales-dashboard-query.dto';
 import {
   EPS,
@@ -49,7 +50,8 @@ const LOST_PROFIT = `(ri.net_before_tax - ri.restocked_quantity * ri.cost_at_pos
  *  - amounts are before VAT unless named "total" (incl. VAT — the money refunded / credited)
  *  - return rate = the period's returns ÷ the period's posted invoices (both before VAT)
  *  - product quantities are only compared within one product in one unit
- *  - the system has no return-reason field — return notes are shown instead
+ *  - reasons come from the return's «سبب المرتجع»; returns saved before the
+ *    field existed (null) are reported as "unspecified"
  */
 @Injectable()
 export class SalesReturnsService {
@@ -61,7 +63,7 @@ export class SalesReturnsService {
   async returns(q: SalesDashboardQueryDto, scope: BranchScope) {
     const w = this.ledger.window(q);
     const grouping: Grouping = q.grouping ?? autoGrouping(w.from, w.to);
-    const [cur, prev, products, categories, customers, salespeople, branches, handling, lines] = await Promise.all([
+    const [cur, prev, products, categories, customers, salespeople, branches, handling, reasons, lines] = await Promise.all([
       this.figures(w, q.branchId, scope),
       w.compare ? this.figures(w.compare, q.branchId, scope) : Promise.resolve(null),
       this.byProduct(w, q.branchId, scope),
@@ -70,6 +72,7 @@ export class SalesReturnsService {
       this.bySalesperson(w, q.branchId, scope),
       this.byBranch(w, q.branchId, scope),
       this.handling(w, q.branchId, scope),
+      this.byReason(w, q.branchId, scope),
       this.lines(w, q.branchId, scope),
     ]);
 
@@ -129,6 +132,9 @@ export class SalesReturnsService {
         mostReturned: top ? { productId: top.productId, name: top.name, nameEn: top.nameEn, unitName: top.unitName, quantity: top.quantity, value: top.value } : null,
         highReturnRateProducts: flagged.length,
         withNotes: lines.withNotes,
+        /** Returns with a reason picked (older returns have none). */
+        withReason: reasons.filter((x) => x.reason !== 'unspecified').reduce((a, x) => a + x.count, 0),
+        topReason: reasons.filter((x) => x.reason !== 'unspecified' && x.value > EPS).sort((a, b) => b.value - a.value)[0]?.reason ?? null,
       },
       trend: trendCur.map((t, i) => ({
         ...t,
@@ -147,6 +153,8 @@ export class SalesReturnsService {
       byBranch: branches.map((b) => ({ ...b, sharePct: pct(b.value, total) })),
       age: RETURN_AGE_BUCKETS.map((b) => ({ bucket: b, count: cur.age.get(b)?.count ?? 0, value: round2(cur.age.get(b)?.value ?? 0), sharePct: pct(cur.age.get(b)?.value ?? 0, total) })),
       handling,
+      /** Every reason in a fixed order (zeros included), then "unspecified" when older returns exist. */
+      byReason: reasons.map((x) => ({ ...x, sharePct: pct(x.value, total) })),
       lines: lines.rows,
       totalLines: lines.total,
     };
@@ -563,6 +571,40 @@ export class SalesReturnsService {
       .sort((a, b) => b.totalWithVat - a.totalWithVat);
   }
 
+  /** Returns per reason (count, value before VAT, lost profit); null reason → 'unspecified'. */
+  private async byReason(win: Window, branchId: string | undefined, scope: BranchScope) {
+    const br = branchWhere('sr.branch_id', branchId, scope);
+    const p = [win.from, win.to, ...br.params];
+    const [docs, lost]: [{ r: string | null; n: string; val: string }[], { r: string | null; lp: string }[]] = await Promise.all([
+      this.dataSource.query(
+        `SELECT sr.reason r, COUNT(*) n, SUM(sr.taxable_amount) val FROM sales_returns sr
+          WHERE ${POSTED_RETURN} AND sr.return_date BETWEEN ? AND ?${br.sql} GROUP BY sr.reason`,
+        p,
+      ),
+      this.dataSource.query(
+        `SELECT sr.reason r, SUM(${LOST_PROFIT}) lp FROM sales_return_items ri JOIN sales_returns sr ON sr.id = ri.sales_return_id
+          WHERE ri.deleted_at IS NULL AND ${POSTED_RETURN} AND sr.return_date BETWEEN ? AND ?${br.sql} GROUP BY sr.reason`,
+        p,
+      ),
+    ]);
+    type Key = SalesReturnReason | 'unspecified';
+    const known = new Set<string>(SALES_RETURN_REASONS);
+    const keyOf = (r: string | null): Key => (r && known.has(r) ? (r as SalesReturnReason) : 'unspecified');
+    const acc = new Map<Key, { count: number; value: number; lostProfit: number }>();
+    const get = (k: Key) => acc.get(k) ?? acc.set(k, { count: 0, value: 0, lostProfit: 0 }).get(k)!;
+    for (const d of docs) {
+      const e = get(keyOf(d.r));
+      e.count += num(d.n);
+      e.value += num(d.val);
+    }
+    for (const l of lost) get(keyOf(l.r)).lostProfit += num(l.lp);
+    const keys: Key[] = [...SALES_RETURN_REASONS, ...(acc.has('unspecified') ? (['unspecified'] as const) : [])];
+    return keys.map((k) => {
+      const e = acc.get(k) ?? { count: 0, value: 0, lostProfit: 0 };
+      return { reason: k, count: e.count, value: round2(e.value), lostProfit: round2(e.lostProfit) };
+    });
+  }
+
   /** Return lines of the window (latest first) for the returns table. */
   private async lines(win: Window, branchId: string | undefined, scope: BranchScope) {
     const br = branchWhere('sr.branch_id', branchId, scope);
@@ -578,7 +620,7 @@ export class SalesReturnsService {
       {
         rid: string; rnum: string | null; d: string; cid: string; cname: string | null; cname_en: string | null; walk: string | null;
         iid: string | null; inum: string | null; idate: string | null; quick: string | number | null; pt: string; pid: string; nm: string | null; nm_en: string | null;
-        un: string | null; qty: string; val: string; notes: string | null;
+        un: string | null; qty: string; val: string; reason: string | null; notes: string | null;
       }[],
     ] = await Promise.all([
       this.dataSource.query(`SELECT COUNT(*) n ${from} WHERE ${where}`, p),
@@ -591,7 +633,7 @@ export class SalesReturnsService {
                 si.walk_in_customer_name walk, sr.sales_invoice_id iid, COALESCE(si.invoice_number, sr.invoice_number) inum,
                 DATE_FORMAT(si.invoice_date,'%Y-%m-%d') idate, si.is_quick_sale quick, sr.payment_type pt,
                 ri.product_id pid, COALESCE(p.name, ri.product_name) nm, p.name_en nm_en, ri.unit_name un,
-                ri.quantity qty, ri.net_before_tax val, sr.notes
+                ri.quantity qty, ri.net_before_tax val, sr.reason, sr.notes
            ${from} WHERE ${where}
           ORDER BY sr.return_date DESC, sr.created_at DESC, ri.line_number LIMIT ${LINE_ROWS}`,
         p,
@@ -619,6 +661,7 @@ export class SalesReturnsService {
         unitName: r.un,
         quantity: round2(num(r.qty)),
         value: round2(num(r.val)),
+        reason: (r.reason as SalesReturnReason | null) ?? null,
         notes: r.notes?.trim() || null,
       })),
     };

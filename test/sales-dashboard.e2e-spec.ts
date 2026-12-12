@@ -106,6 +106,8 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.05
     near(ret.byBranch.reduce((s, b) => s + b.value, 0), value);
     near(ret.byCategory.reduce((s, c) => s + c.value, 0), value);
     near(ret.age.reduce((s, a) => s + a.value, 0), value);
+    near(ret.byReason.reduce((s, a) => s + a.value, 0), value);
+    near(ret.byReason.reduce((s, a) => s + a.lostProfit, 0), ret.summary.lostProfit.value!);
     near(ret.handling.payment.reduce((s, p) => s + p.value, 0), value);
     near(ret.handling.payment.reduce((s, p) => s + p.totalWithVat, 0), ret.summary.totalWithVat);
     near(ret.handling.saleKind.reduce((s, k) => s + k.value, 0), value);

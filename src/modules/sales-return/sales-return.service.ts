@@ -327,6 +327,7 @@ export class SalesReturnService {
       paymentType: invoice.paymentType,
       ...(await this.resolveRefundSource(invoice, dto)),
       status: SalesReturnStatus.DRAFT,
+      reason: dto.reason ?? null,
       notes: dto.notes ?? null,
       createdBy: actorId ?? null,
       items,
@@ -348,6 +349,7 @@ export class SalesReturnService {
     // A branch-restricted user cannot move a document to another branch.
     if (branchScope !== null) salesReturn.branchId = resolveWriteBranch(branchScope, salesReturn.branchId);
     if (dto.notes !== undefined) salesReturn.notes = dto.notes ?? null;
+    if (dto.reason !== undefined) salesReturn.reason = dto.reason ?? null;
     await this.assertPeriod(salesReturn.fiscalYearId, salesReturn.accountingPeriodId);
     if (dto.treasuryId !== undefined || dto.bankAccountId !== undefined) {
       const invoice = await this.loadPostedInvoice(salesReturn.salesInvoiceId);

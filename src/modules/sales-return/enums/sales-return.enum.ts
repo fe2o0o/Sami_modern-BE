@@ -21,6 +21,28 @@ export enum ReturnManufacturingAction {
   CONTINUE = 'continue',
 }
 
+/**
+ * Why the customer returned the goods (one per return). Null on returns saved
+ * before the field existed — reported as "not specified".
+ */
+export enum SalesReturnReason {
+  MANUFACTURING_DEFECT = 'manufacturing_defect',
+  WRONG_SIZE = 'wrong_size',
+  DELAY = 'delay',
+  CHANGED_MIND = 'changed_mind',
+  OTHER = 'other',
+}
+
+export const SALES_RETURN_REASONS = Object.values(SalesReturnReason);
+
+export const SALES_RETURN_REASON_LABELS: Record<SalesReturnReason, string> = {
+  [SalesReturnReason.MANUFACTURING_DEFECT]: 'عيب صناعة',
+  [SalesReturnReason.WRONG_SIZE]: 'مقاس غلط',
+  [SalesReturnReason.DELAY]: 'تأخير',
+  [SalesReturnReason.CHANGED_MIND]: 'العميل غيّر رأيه',
+  [SalesReturnReason.OTHER]: 'أخرى',
+};
+
 export const SALES_RETURN_STATUS_LABELS: Record<SalesReturnStatus, string> = {
   [SalesReturnStatus.DRAFT]: 'مسودة',
   [SalesReturnStatus.POSTED]: 'مُرحّل',
