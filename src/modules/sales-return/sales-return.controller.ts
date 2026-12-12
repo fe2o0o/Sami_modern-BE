@@ -14,7 +14,9 @@ import { SalesReturnService } from './sales-return.service';
 import { SalesReturnPostingService } from './sales-return-posting.service';
 import { CreateSalesReturnDto } from './dto/create-sales-return.dto';
 import { UpdateSalesReturnDto } from './dto/update-sales-return.dto';
-import { SalesReturnQueryDto } from './dto/sales-return-query.dto';
+import { ReturnableInvoiceQueryDto, SalesReturnQueryDto } from './dto/sales-return-query.dto';
+import { QuickSalesReturnDto } from './dto/quick-sales-return.dto';
+import { QuickSalesReturnService } from './quick-sales-return.service';
 import { ReverseSalesReturnDto } from './dto/reverse-sales-return.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { SalesNotifications } from '../notification/producers/sales.notifications';
@@ -30,6 +32,7 @@ export class SalesReturnController {
     private readonly service: SalesReturnService,
     private readonly posting: SalesReturnPostingService,
     private readonly notify: SalesNotifications,
+    private readonly quick: QuickSalesReturnService,
   ) {}
 
   @Get('returnable/:invoiceId')
@@ -37,6 +40,25 @@ export class SalesReturnController {
   @ApiOperation({ summary: 'أصناف فاتورة قابلة للإرجاع (المُباع − المُرتجَع)' })
   returnable(@Param('invoiceId', ParseUUIDPipe) invoiceId: string) {
     return this.service.returnableItems(invoiceId);
+  }
+
+  @Get('invoices')
+  @RequirePermissions('sales_returns.view')
+  @ApiOperation({ summary: 'بحث الفواتير المُرحّلة التي بها كميات قابلة للإرجاع (رقم / عميل / موبايل / تاريخ)' })
+  returnableInvoices(@Query() query: ReturnableInvoiceQueryDto, @BranchScope() branchScope: string[] | null) {
+    return this.service.returnableInvoices(query, branchScope);
+  }
+
+  @Post('quick')
+  @RequirePermissions('sales_returns.create', 'sales_returns.post')
+  @ResponseMessage('تم ترحيل المرتجع السريع بنجاح')
+  @ApiOperation({ summary: 'مرتجع سريع: مردود فاتورة نقدية يُنشأ ويُرحّل مباشرة' })
+  quickReturn(
+    @Body() dto: QuickSalesReturnDto,
+    @CurrentUser('userId') actorId: string,
+    @BranchScope() branchScope: string[] | null,
+  ) {
+    return this.quick.createAndPost(dto, actorId, branchScope).then((r) => (this.notify.salesReturn(r.id, 'posted', actorId), r));
   }
 
   @Get()

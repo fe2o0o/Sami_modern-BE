@@ -283,4 +283,16 @@ export const sales: Record<string, string> = {
   "«{p}»: أكمل المواصفات المطلوبة ({f})": "«{p}»: complete the required specifications ({f})",
   "«{p}»: التصميم مخصص ولم يُرسم بعد — افتح محرر الرسم واحفظ التصميم": "«{p}»: the design is custom but not drawn yet — open the sketch editor and save the design",
   "تسجيل طباعة / حفظ PDF في سجل العقد": "Log a print / PDF in the contract history",
+  // Quick return (مرتجع سريع) + refund treasury / bank
+  "تم ترحيل المرتجع السريع بنجاح": "Quick return posted successfully",
+  "المرتجع السريع للفواتير النقدية فقط — استخدم شاشة مردودات المبيعات لفواتير الآجل": "Quick return is for cash invoices only — use the sales returns screen for credit invoices",
+  "تاريخ المرتجع قبل تاريخ الفاتورة": "The return date is before the invoice date",
+  "لا توجد فترة محاسبية مفتوحة تشمل تاريخ المرتجع": "No open accounting period covers the return date",
+  "اختر خزنة أو حساباً بنكياً واحداً لرد المبلغ": "Pick one treasury or one bank account for the refund",
+  "الخزنة غير موجودة": "Treasury not found",
+  "الخزنة غير صحيحة": "Invalid treasury",
+  "الخزنة «{name}» غير نشطة": "Treasury «{name}» is inactive",
+  "الخزنة «{name}» ليست من فرع المرتجع": "Treasury «{name}» is not in the return's branch",
+  "الحساب البنكي «{name}» غير نشط": "Bank account «{name}» is inactive",
+  "الحساب البنكي «{name}» لا يخدم فرع المرتجع": "Bank account «{name}» does not serve the return's branch",
 };

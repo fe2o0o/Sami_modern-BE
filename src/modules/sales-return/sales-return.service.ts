@@ -11,10 +11,12 @@ import { SalesReturnItem } from './entities/sales-return-item.entity';
 import { SalesReturnStatus } from './enums/sales-return.enum';
 import { CreateSalesReturnDto, SalesReturnItemDto } from './dto/create-sales-return.dto';
 import { UpdateSalesReturnDto } from './dto/update-sales-return.dto';
-import { SalesReturnQueryDto } from './dto/sales-return-query.dto';
+import { ReturnableInvoiceQueryDto, SalesReturnQueryDto } from './dto/sales-return-query.dto';
 import { SalesInvoice } from '../sales-invoice/entities/sales-invoice.entity';
 import { SalesInvoiceItem } from '../sales-invoice/entities/sales-invoice-item.entity';
-import { SalesInvoiceStatus, SalesLineType } from '../sales-invoice/enums/sales-invoice.enum';
+import { SalesInvoiceStatus, SalesLineType, SalesPaymentType } from '../sales-invoice/enums/sales-invoice.enum';
+import { Treasury } from '../treasury/entities/treasury.entity';
+import { BankAccount } from '../bank-account/entities/bank-account.entity';
 import { SalesDeliveryItem } from '../sales-delivery/entities/sales-delivery-item.entity';
 import { Product } from '../product/entities/product.entity';
 import { SalesDeliveryStatus } from '../sales-delivery/enums/sales-delivery.enum';
@@ -28,6 +30,13 @@ import { AccountingPeriod } from '../accounting-period/entities/accounting-perio
 import { User } from '../user/entities/user.entity';
 import { paginate } from '../../common/utils/pagination.util';
 import { PaginatedResult } from '../../common/interfaces/api-response.interface';
+
+/** Where a cash return's refund leaves: GL account + the exact treasury / bank. */
+export interface RefundSource {
+  cashAccountId: string | null;
+  treasuryId: string | null;
+  bankAccountId: string | null;
+}
 
 export interface SalesReturnListItem {
   id: string;
@@ -171,9 +180,127 @@ export class SalesReturnService {
         warehouseId: invoice.warehouseId,
         paymentType: invoice.paymentType,
         branchId: invoice.branchId,
+        invoiceDate: invoice.invoiceDate,
+        totalAmount: invoice.totalAmount,
+        isQuickSale: invoice.isQuickSale,
+        walkInCustomerMobile: invoice.walkInCustomerMobile,
+        cashSplits: invoice.cashSplits,
+        // Where the refund leaves by default (the invoice's own treasury / bank).
+        refundSource: invoice.paymentType === SalesPaymentType.CASH ? this.defaultRefundSource(invoice) : null,
       },
       lines,
     };
+  }
+
+  /**
+   * Posted invoices a return can still be made against (search by number, customer
+   * name / code / mobile, walk-in name / mobile, date). «Returnable» = some invoiced
+   * quantity not yet returned; lines still waiting for delivery show their reason
+   * on the returnable screen.
+   */
+  async returnableInvoices(query: ReturnableInvoiceQueryDto, branchScope: BranchScope = null) {
+    const returnedSub = this.itemRepository
+      .createQueryBuilder('ri')
+      .innerJoin('ri.salesReturn', 'r')
+      .select('COALESCE(SUM(ri.quantity), 0)')
+      .innerJoin(SalesInvoiceItem, 'rii', 'rii.id = ri.salesInvoiceItemId')
+      .where('rii.salesInvoiceId = i.id')
+      .andWhere('r.status != :reversed');
+    const qb = this.invoiceRepository
+      .createQueryBuilder('i')
+      .leftJoin(Customer, 'c', 'c.id = i.customerId')
+      .where('i.status = :posted', { posted: SalesInvoiceStatus.POSTED })
+      .andWhere(
+        `(SELECT COALESCE(SUM(ii.quantity), 0) FROM sales_invoice_items ii WHERE ii.sales_invoice_id = i.id AND ii.deleted_at IS NULL) - (${returnedSub.getQuery()}) > 0.0005`,
+      )
+      .setParameter('reversed', SalesReturnStatus.REVERSED);
+    applyBranchScope(qb, 'i.branchId', branchScope);
+    if (query.search?.trim()) {
+      const s = `%${query.search.trim()}%`;
+      qb.andWhere(
+        new Brackets((w) => {
+          w.where('i.invoiceNumber LIKE :s', { s })
+            .orWhere('i.walkInCustomerName LIKE :s', { s })
+            .orWhere('i.walkInCustomerMobile LIKE :s', { s })
+            .orWhere('c.name LIKE :s', { s })
+            .orWhere('c.code LIKE :s', { s })
+            .orWhere('c.mobile LIKE :s', { s });
+        }),
+      );
+    }
+    if (query.paymentType) qb.andWhere('i.paymentType = :pt', { pt: query.paymentType });
+    if (query.quickOnly) qb.andWhere('i.isQuickSale = true');
+    if (query.customerId) qb.andWhere('i.customerId = :cu', { cu: query.customerId });
+    if (query.dateFrom) qb.andWhere('i.invoiceDate >= :df', { df: query.dateFrom });
+    if (query.dateTo) qb.andWhere('i.invoiceDate <= :dt', { dt: query.dateTo });
+    qb.select([
+      'i.id AS id',
+      'i.invoiceNumber AS invoiceNumber',
+      'i.invoiceDate AS invoiceDate',
+      'i.customerId AS customerId',
+      'COALESCE(i.walkInCustomerName, c.name) AS customerName',
+      'COALESCE(i.walkInCustomerMobile, c.mobile) AS customerMobile',
+      'i.paymentType AS paymentType',
+      'i.isQuickSale AS isQuickSale',
+      'i.totalAmount AS totalAmount',
+      'i.branchId AS branchId',
+    ])
+      .orderBy('i.invoiceDate', 'DESC')
+      .addOrderBy('i.createdAt', 'DESC');
+    const total = await qb.clone().select('COUNT(*)', 'cnt').orderBy().getRawOne<{ cnt: string }>();
+    const rows = await qb.offset(query.skip).limit(query.perPage).getRawMany<Record<string, unknown>>();
+    const items = rows.map((r) => ({
+      id: r.id as string,
+      invoiceNumber: (r.invoiceNumber as string | null) ?? null,
+      invoiceDate: r.invoiceDate as string,
+      customerId: r.customerId as string,
+      customerName: (r.customerName as string | null) ?? null,
+      customerMobile: (r.customerMobile as string | null) ?? null,
+      paymentType: r.paymentType as SalesPaymentType,
+      isQuickSale: !!Number(r.isQuickSale),
+      totalAmount: Number(r.totalAmount) || 0,
+      branchId: (r.branchId as string | null) ?? null,
+    }));
+    return paginate(items, Number(total?.cnt ?? 0), query.page, query.perPage);
+  }
+
+  /** The invoice's own collection account: its first cash split, else its cash account. */
+  private defaultRefundSource(invoice: SalesInvoice): RefundSource {
+    const first = invoice.cashSplits?.[0];
+    if (first) {
+      return { cashAccountId: first.cashAccountId, treasuryId: first.treasuryId ?? null, bankAccountId: first.bankAccountId ?? null };
+    }
+    return { cashAccountId: invoice.cashAccountId, treasuryId: null, bankAccountId: null };
+  }
+
+  /**
+   * Where a CASH return's refund leaves: the treasury / bank picked on the return
+   * (active, serving the return's branch), else the invoice's own. Credit → none.
+   */
+  private async resolveRefundSource(
+    invoice: SalesInvoice,
+    branchId: string | null,
+    dto: { treasuryId?: string | null; bankAccountId?: string | null },
+  ): Promise<RefundSource> {
+    if (invoice.paymentType !== SalesPaymentType.CASH) return { cashAccountId: null, treasuryId: null, bankAccountId: null };
+    if (dto.treasuryId && dto.bankAccountId) throw new BadRequestException('اختر خزنة أو حساباً بنكياً واحداً لرد المبلغ');
+    if (dto.treasuryId) {
+      const t = await this.dataSource.getRepository(Treasury).findOne({ where: { id: dto.treasuryId } });
+      if (!t) throw new NotFoundException('الخزنة غير موجودة');
+      if (!t.isActive) throw new BadRequestException(`الخزنة «${t.name}» غير نشطة`);
+      if (branchId && t.branchId !== branchId) throw new BadRequestException(`الخزنة «${t.name}» ليست من فرع المرتجع`);
+      return { cashAccountId: t.accountId, treasuryId: t.id, bankAccountId: null };
+    }
+    if (dto.bankAccountId) {
+      const b = await this.dataSource.getRepository(BankAccount).findOne({ where: { id: dto.bankAccountId }, relations: { branches: true } });
+      if (!b) throw new NotFoundException('الحساب البنكي غير موجود');
+      if (!b.isActive) throw new BadRequestException(`الحساب البنكي «${b.bankName}» غير نشط`);
+      if (branchId && b.branches?.length && !b.branches.some((x) => x.id === branchId)) {
+        throw new BadRequestException(`الحساب البنكي «${b.bankName}» لا يخدم فرع المرتجع`);
+      }
+      return { cashAccountId: b.accountId, treasuryId: null, bankAccountId: b.id };
+    }
+    return this.defaultRefundSource(invoice);
   }
 
   // =========================================================
@@ -202,7 +329,7 @@ export class SalesReturnService {
       fiscalYearId: dto.fiscalYearId,
       accountingPeriodId: dto.accountingPeriodId,
       paymentType: invoice.paymentType,
-      cashAccountId: invoice.cashAccountId,
+      ...(await this.resolveRefundSource(invoice, resolveWriteBranch(branchScope, invoice.branchId), dto)),
       status: SalesReturnStatus.DRAFT,
       notes: dto.notes ?? null,
       createdBy: actorId ?? null,
@@ -226,6 +353,10 @@ export class SalesReturnService {
     if (branchScope !== null) salesReturn.branchId = resolveWriteBranch(branchScope, salesReturn.branchId);
     if (dto.notes !== undefined) salesReturn.notes = dto.notes ?? null;
     await this.assertPeriod(salesReturn.fiscalYearId, salesReturn.accountingPeriodId);
+    if (dto.treasuryId !== undefined || dto.bankAccountId !== undefined) {
+      const invoice = await this.loadPostedInvoice(salesReturn.salesInvoiceId);
+      Object.assign(salesReturn, await this.resolveRefundSource(invoice, salesReturn.branchId, dto));
+    }
 
     return this.dataSource.transaction(async (manager) => {
       if (dto.items) {
@@ -371,6 +502,7 @@ export class SalesReturnService {
     ]);
     return {
       ...r,
+      refundAccountName: await this.refundAccountName(r),
       customerName: customer?.name ?? null,
       warehouseName: warehouse?.name ?? null,
       branchName: branch?.name ?? null,
@@ -385,6 +517,20 @@ export class SalesReturnService {
   // =========================================================
   // HELPERS
   // =========================================================
+  /** The treasury / bank name the refund leaves (shown on details + print). */
+  private async refundAccountName(r: SalesReturn): Promise<string | null> {
+    if (r.paymentType !== SalesPaymentType.CASH) return null;
+    const banks = this.dataSource.getRepository(BankAccount);
+    const bankName = (b: BankAccount | null) => (b ? (b.accountName ? `${b.bankName} — ${b.accountName}` : b.bankName) : null);
+    if (r.bankAccountId) return bankName(await banks.findOne({ where: { id: r.bankAccountId }, withDeleted: true }));
+    const t = await this.dataSource
+      .getRepository(Treasury)
+      .findOne({ where: r.treasuryId ? { id: r.treasuryId } : { accountId: r.cashAccountId ?? '' }, withDeleted: true });
+    if (t || r.treasuryId) return t?.name ?? null;
+    // Older return on a bank's GL account.
+    return bankName(await banks.findOne({ where: { accountId: r.cashAccountId ?? '' }, withDeleted: true }));
+  }
+
   /** Build return lines by prorating the original invoice line to the returned qty. */
   private async buildItems(
     invoice: SalesInvoice,

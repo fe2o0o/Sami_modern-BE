@@ -60,6 +60,18 @@ export class CreateSalesReturnDto {
   @IsString()
   notes?: string | null;
 
+  /** Cash invoice: the treasury the refund leaves (default: the invoice's own). */
+  @ApiPropertyOptional({ format: 'uuid', description: 'خزنة رد المبلغ (افتراضياً خزنة الفاتورة)' })
+  @IsOptional()
+  @IsUUID('4', { message: 'الخزنة غير صحيحة' })
+  treasuryId?: string | null;
+
+  /** Cash invoice: the bank account the refund leaves (instead of a treasury). */
+  @ApiPropertyOptional({ format: 'uuid', description: 'الحساب البنكي لرد المبلغ' })
+  @IsOptional()
+  @IsUUID('4', { message: 'الحساب البنكي غير صحيح' })
+  bankAccountId?: string | null;
+
   @ApiProperty({ type: [SalesReturnItemDto] })
   @IsArray()
   @ArrayMinSize(1, { message: 'يجب إضافة صنف واحد على الأقل' })
