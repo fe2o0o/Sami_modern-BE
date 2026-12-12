@@ -14,6 +14,10 @@ import {
 } from './enums/purchase-invoice.enum';
 import { ReversePurchaseInvoiceDto } from './dto/reverse-purchase-invoice.dto';
 import { round2 } from '../sales-invoice/sales-math';
+import { WarehouseStock } from '../stock/entities/warehouse-stock.entity';
+import { PurchaseReturn } from '../purchase-return/entities/purchase-return.entity';
+import { PurchaseReturnStatus } from '../purchase-return/enums/purchase-return.enum';
+
 import { Product } from '../product/entities/product.entity';
 import { applyEffectiveAccounts } from '../product/product-accounts';
 import { ProductType } from '../product/enums/product-type.enum';
@@ -42,6 +46,8 @@ import { Voucher } from '../voucher/entities/voucher.entity';
 import { VoucherPartyType, VoucherPaymentMethod, VoucherStatus, VoucherType } from '../voucher/enums/voucher.enum';
 import { VoucherPostingService } from '../voucher/voucher-posting.service';
 import { LandedAllocation, PurchaseLandedExpense, allocateLandedCosts, landedTotal } from './landed-cost.util';
+
+const round3 = (v: number): number => Math.round((v + Number.EPSILON) * 1000) / 1000;
 
 /** Where a line bought straight onto a manufacturing order is debited: the order's product cost account. */
 interface DirectTarget { accountId: string; order: ManufacturingOrder }
@@ -264,15 +270,23 @@ export class PurchaseInvoicePostingService {
       // (its cost then simply leaves the order); never once the material went into a warehouse.
       const directOrderIds = await this.assertDirectLinesReversible(invoice.items, manager, 'عكس الفاتورة');
 
-      // Reverse inventory: issue the received quantities back OUT of the
-      // warehouse (allowNegative — a later sale may already have depleted it).
+      // A posted purchase return already sent part of these goods back: reversing the
+      // whole invoice on top of it would take them out twice.
+      await this.assertNoPostedReturns(invoice, manager);
+
+      // Reverse inventory: issue the received quantities back OUT of the warehouse at
+      // the cost they came IN at (not the average), so the stock value drops by exactly
+      // what the reversal credits to inventory. Refused when the goods are no longer
+      // there (sold / moved) — a partial purchase return is the way then.
       const stockLines: StockLineInput[] = invoice.items.filter((i) => !i.manufacturingOrderId).map((i) => ({
         warehouseId: invoice.warehouseId,
         productId: i.productId,
         productName: i.productName ?? undefined,
         quantity: i.quantity,
+        exactUnitCost: Number(i.unitCostAtPost) > 0 ? Number(i.unitCostAtPost) : this.netUnitCost(i),
       }));
       if (stockLines.length) {
+        await this.assertOnHandForReversal(stockLines, manager);
         await this.stockService.issue(stockLines, manager, {
           movementType: StockMovementType.PURCHASE_RETURN,
           sourceType: JournalSourceType.PURCHASE_INVOICE,
@@ -280,6 +294,7 @@ export class PurchaseInvoicePostingService {
           sourceNumber: invoice.invoiceNumber,
           movementDate: dto.reversalDate,
           actorId,
+          // On-hand already checked above (strictly, whatever the warehouse setting).
           allowNegative: true,
         });
       }
@@ -473,6 +488,42 @@ export class PurchaseInvoicePostingService {
       const v = voucherOf.get(e.treasuryId ? `t:${e.treasuryId}` : `b:${e.bankAccountId}`)!;
       return { ...e, voucherId: v.id, voucherNumber: v.number };
     });
+  }
+
+  /** Refuse the reversal while a posted purchase return still stands against the invoice. */
+  private async assertNoPostedReturns(invoice: PurchaseInvoice, manager: EntityManager): Promise<void> {
+    const returns = await manager.getRepository(PurchaseReturn).find({
+      where: { purchaseInvoiceId: invoice.id, status: PurchaseReturnStatus.POSTED },
+      select: { id: true, returnNumber: true },
+    });
+    if (!returns.length) return;
+    throw new BadRequestException(
+      `لا يمكن عكس الفاتورة لأن عليها مردودات مشتريات مُرحّلة (${returns.map((r) => r.returnNumber ?? '').join('، ')}) — اعكس المردودات أولاً`,
+    );
+  }
+
+  /** Refuse the reversal when the warehouse no longer holds the quantity received by the invoice. */
+  private async assertOnHandForReversal(lines: StockLineInput[], manager: EntityManager): Promise<void> {
+    const wanted = new Map<string, { warehouseId: string; productId: string; qty: number; name: string }>();
+    for (const l of lines) {
+      const key = `${l.warehouseId}|${l.productId}`;
+      const w = wanted.get(key) ?? { warehouseId: l.warehouseId, productId: l.productId, qty: 0, name: l.productName ?? '' };
+      w.qty = round3(w.qty + (Number(l.quantity) || 0));
+      wanted.set(key, w);
+    }
+    const short: string[] = [];
+    for (const w of wanted.values()) {
+      const s = await manager.getRepository(WarehouseStock).findOne({
+        where: { warehouseId: w.warehouseId, productId: w.productId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const onHand = Number(s?.quantity) || 0;
+      if (onHand + 1e-6 < w.qty) short.push(`«${w.name}»: الموجود ${round3(Math.max(0, onHand))} وكمية الفاتورة ${w.qty}`);
+    }
+    if (!short.length) return;
+    throw new BadRequestException(
+      `لا يمكن عكس الفاتورة لأن جزءاً من بضاعتها لم يعد في المخزن — ${short.join(' · ')}. استخدم مردود مشتريات للكمية الموجودة`,
+    );
   }
 
   /** Unit cost a line is capitalized into stock at: net (after discount, before VAT)

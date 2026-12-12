@@ -20,6 +20,7 @@ import { FiscalYear } from '../fiscal-year/entities/fiscal-year.entity';
 import { AccountingPeriod } from '../accounting-period/entities/accounting-period.entity';
 import { StockLineInput, StockService } from '../stock/stock.service';
 import { StockMovementType } from '../stock/enums/stock.enum';
+import { WarehouseStock } from '../stock/entities/warehouse-stock.entity';
 import { SequenceService } from '../sequence/sequence.service';
 import {
   JournalEntryService,
@@ -35,6 +36,10 @@ export const STOCK_AUDIT_SOURCE = 'stock_audit';
 export interface AdjustmentAccounts {
   shortageAccountId?: string | null;
   surplusAccountId?: string | null;
+}
+
+function round3(v: number): number {
+  return Math.round((v + Number.EPSILON) * 1000) / 1000;
 }
 
 function round2(v: number): number {
@@ -100,6 +105,14 @@ export class InventoryAdjustmentPostingService {
     }
 
     const number = await this.sequenceService.nextDocumentNumber('ADJ', fiscalYear, manager);
+
+    // A shortage can only take out what the warehouse actually holds.
+    await this.assertOnHand(
+      adjustment.warehouseId,
+      adjustment.items.filter((i) => i.adjustmentType === AdjustmentType.DECREASE),
+      manager,
+      'لا يمكن ترحيل التسوية بالنقص لأن الكمية أكبر من الرصيد',
+    );
 
     // Apply stock per line, capturing DECREASE cost from the live average.
     for (const item of adjustment.items) {
@@ -194,6 +207,14 @@ export class InventoryAdjustmentPostingService {
       ? await this.journalService.findWithLines(adjustment.journalEntryId)
       : null;
     if (!original) throw new BadRequestException('تعذّر إيجاد القيد الأصلي للتسوية');
+
+    // Undoing a surplus takes its goods back out — only while they are still there.
+    await this.assertOnHand(
+      adjustment.warehouseId,
+      adjustment.items.filter((i) => i.adjustmentType === AdjustmentType.INCREASE),
+      manager,
+      'لا يمكن عكس التسوية بالزيادة لأن جزءاً من كميتها لم يعد في المخزن',
+    );
 
     // Reverse stock: undo each line at its original cost.
     for (const item of adjustment.items) {
@@ -301,6 +322,31 @@ export class InventoryAdjustmentPostingService {
       movementDate: date ?? adjustment.adjustmentDate,
       actorId,
     };
+  }
+
+  /** Refuse when the lines (summed per product) take out more than the warehouse holds. */
+  private async assertOnHand(
+    warehouseId: string,
+    items: { productId: string; productName?: string | null; quantity: number }[],
+    manager: EntityManager,
+    message: string,
+  ): Promise<void> {
+    const wanted = new Map<string, { qty: number; name: string }>();
+    for (const i of items) {
+      const w = wanted.get(i.productId) ?? { qty: 0, name: i.productName ?? '' };
+      w.qty = round3(w.qty + (Number(i.quantity) || 0));
+      wanted.set(i.productId, w);
+    }
+    const short: string[] = [];
+    for (const [productId, w] of wanted) {
+      const s = await manager.getRepository(WarehouseStock).findOne({
+        where: { warehouseId, productId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const onHand = Number(s?.quantity) || 0;
+      if (onHand + 1e-6 < w.qty) short.push(`«${w.name}»: الرصيد ${round3(Math.max(0, onHand))} والمطلوب ${w.qty}`);
+    }
+    if (short.length) throw new BadRequestException(`${message} — ${short.join(' · ')}`);
   }
 
   private async lock(manager: EntityManager, id: string): Promise<InventoryAdjustment> {
