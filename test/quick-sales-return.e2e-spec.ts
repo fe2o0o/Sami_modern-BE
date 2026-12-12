@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { QuickSaleService } from '../src/modules/sales-invoice/quick-sale.service';
+import { SalesInvoiceService } from '../src/modules/sales-invoice/sales-invoice.service';
 import { QuickSalesReturnService } from '../src/modules/sales-return/quick-sales-return.service';
 import { SalesReturnService } from '../src/modules/sales-return/sales-return.service';
 import { SalesReturnPostingService } from '../src/modules/sales-return/sales-return-posting.service';
@@ -51,7 +52,7 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
       `SELECT w.branch_id, ws.warehouse_id, ws.product_id FROM warehouse_stock ws
          JOIN warehouses w ON w.id = ws.warehouse_id AND w.is_active = 1 AND w.deleted_at IS NULL
          JOIN products p ON p.id = ws.product_id AND p.track_inventory = 1 AND p.product_type <> 'service' AND p.deleted_at IS NULL
-        WHERE ws.quantity > 5 AND ws.avg_cost > 0 AND w.branch_id IS NOT NULL
+        WHERE ws.quantity >= 3 AND ws.avg_cost > 0 AND w.branch_id IS NOT NULL
           AND EXISTS (SELECT 1 FROM treasuries t WHERE t.branch_id = w.branch_id AND t.is_active = 1 AND t.deleted_at IS NULL)
           AND NOT EXISTS (SELECT 1 FROM stock_audit_sheets s WHERE s.warehouse_id = ws.warehouse_id AND s.status IN ('pending','counting','submitted') AND s.freeze_stock = 1 AND s.deleted_at IS NULL)
         LIMIT 1`,
@@ -61,9 +62,11 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
       'SELECT id, account_id FROM treasuries WHERE branch_id = ? AND is_active = 1 AND deleted_at IS NULL ORDER BY code LIMIT 1',
       [row.branch_id],
     );
-    // A second treasury on the SAME GL account — the case the GL account alone cannot tell apart.
+    // A second treasury on the SAME GL account — the case the GL account alone cannot
+    // tell apart — in ANOTHER branch when there is one (refunds may leave any active treasury).
+    const [other]: { id: string }[] = await ds.query('SELECT id FROM branches WHERE id <> ? AND deleted_at IS NULL LIMIT 1', [row.branch_id]);
     const created = await ds.getRepository(Treasury).save(
-      ds.getRepository(Treasury).create({ code: `E2E-QR-${Date.now()}`, name: 'خزنة e2e مرتجع', branchId: row.branch_id, accountId: t1.account_id, isActive: true }),
+      ds.getRepository(Treasury).create({ code: `E2E-QR-${Date.now()}`, name: 'خزنة e2e مرتجع', branchId: other?.id ?? row.branch_id, accountId: t1.account_id, isActive: true }),
     );
     const t2 = { id: created.id, account_id: t1.account_id };
     const [admin]: { id: string }[] = await ds.query("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = 'ADMIN' AND u.deleted_at IS NULL LIMIT 1");
@@ -86,6 +89,14 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
       null,
     );
     near(await qtyOf(row.warehouse_id, row.product_id), stockBefore - 3);
+
+    // Invoice list «نوع البيع» filter.
+    const listed = async (saleKind: string) =>
+      ((await app.get(SalesInvoiceService).findAll({ page: 1, perPage: 50, skip: 0, search: invoice.invoiceNumber, saleKind } as never, null)) as unknown as {
+        items: { id: string }[];
+      }).items.some((i) => i.id === invoice.id);
+    expect(await listed('quick')).toBe(true);
+    expect(await listed('regular')).toBe(false);
 
     const returns = app.get(SalesReturnService);
     const search = (q: Record<string, unknown>) =>

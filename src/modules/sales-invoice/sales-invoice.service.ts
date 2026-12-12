@@ -355,6 +355,7 @@ export class SalesInvoiceService {
     if (query.status) qb.andWhere('si.status = :st', { st: query.status });
     if (query.dateFrom) qb.andWhere('si.invoiceDate >= :df', { df: query.dateFrom });
     if (query.dateTo) qb.andWhere('si.invoiceDate <= :dt', { dt: query.dateTo });
+    if (query.saleKind) qb.andWhere('si.isQuickSale = :qs', { qs: query.saleKind === 'quick' });
     if (query.employeeId) {
       qb.andWhere(
         'EXISTS (SELECT 1 FROM sales_invoice_commissions sic WHERE sic.sales_invoice_id = si.id AND sic.employee_id = :emp AND sic.deleted_at IS NULL)',

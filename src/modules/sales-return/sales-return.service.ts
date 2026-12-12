@@ -275,11 +275,11 @@ export class SalesReturnService {
 
   /**
    * Where a CASH return's refund leaves: the treasury / bank picked on the return
-   * (active, serving the return's branch), else the invoice's own. Credit → none.
+   * (any active one — like the quick sale, it may belong to another branch), else
+   * the invoice's own. Credit → none.
    */
   private async resolveRefundSource(
     invoice: SalesInvoice,
-    branchId: string | null,
     dto: { treasuryId?: string | null; bankAccountId?: string | null },
   ): Promise<RefundSource> {
     if (invoice.paymentType !== SalesPaymentType.CASH) return { cashAccountId: null, treasuryId: null, bankAccountId: null };
@@ -288,16 +288,12 @@ export class SalesReturnService {
       const t = await this.dataSource.getRepository(Treasury).findOne({ where: { id: dto.treasuryId } });
       if (!t) throw new NotFoundException('الخزنة غير موجودة');
       if (!t.isActive) throw new BadRequestException(`الخزنة «${t.name}» غير نشطة`);
-      if (branchId && t.branchId !== branchId) throw new BadRequestException(`الخزنة «${t.name}» ليست من فرع المرتجع`);
       return { cashAccountId: t.accountId, treasuryId: t.id, bankAccountId: null };
     }
     if (dto.bankAccountId) {
-      const b = await this.dataSource.getRepository(BankAccount).findOne({ where: { id: dto.bankAccountId }, relations: { branches: true } });
+      const b = await this.dataSource.getRepository(BankAccount).findOne({ where: { id: dto.bankAccountId } });
       if (!b) throw new NotFoundException('الحساب البنكي غير موجود');
       if (!b.isActive) throw new BadRequestException(`الحساب البنكي «${b.bankName}» غير نشط`);
-      if (branchId && b.branches?.length && !b.branches.some((x) => x.id === branchId)) {
-        throw new BadRequestException(`الحساب البنكي «${b.bankName}» لا يخدم فرع المرتجع`);
-      }
       return { cashAccountId: b.accountId, treasuryId: null, bankAccountId: b.id };
     }
     return this.defaultRefundSource(invoice);
@@ -329,7 +325,7 @@ export class SalesReturnService {
       fiscalYearId: dto.fiscalYearId,
       accountingPeriodId: dto.accountingPeriodId,
       paymentType: invoice.paymentType,
-      ...(await this.resolveRefundSource(invoice, resolveWriteBranch(branchScope, invoice.branchId), dto)),
+      ...(await this.resolveRefundSource(invoice, dto)),
       status: SalesReturnStatus.DRAFT,
       notes: dto.notes ?? null,
       createdBy: actorId ?? null,
@@ -355,7 +351,7 @@ export class SalesReturnService {
     await this.assertPeriod(salesReturn.fiscalYearId, salesReturn.accountingPeriodId);
     if (dto.treasuryId !== undefined || dto.bankAccountId !== undefined) {
       const invoice = await this.loadPostedInvoice(salesReturn.salesInvoiceId);
-      Object.assign(salesReturn, await this.resolveRefundSource(invoice, salesReturn.branchId, dto));
+      Object.assign(salesReturn, await this.resolveRefundSource(invoice, dto));
     }
 
     return this.dataSource.transaction(async (manager) => {

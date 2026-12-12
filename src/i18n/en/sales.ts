@@ -292,7 +292,6 @@ export const sales: Record<string, string> = {
   "الخزنة غير موجودة": "Treasury not found",
   "الخزنة غير صحيحة": "Invalid treasury",
   "الخزنة «{name}» غير نشطة": "Treasury «{name}» is inactive",
-  "الخزنة «{name}» ليست من فرع المرتجع": "Treasury «{name}» is not in the return's branch",
   "الحساب البنكي «{name}» غير نشط": "Bank account «{name}» is inactive",
-  "الحساب البنكي «{name}» لا يخدم فرع المرتجع": "Bank account «{name}» does not serve the return's branch",
+  "نوع البيع غير صحيح": "Invalid sale type",
 };
