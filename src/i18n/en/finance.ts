@@ -344,4 +344,8 @@ export const finance: Record<string, string> = {
   'صافي ربح {year} إلى الأرباح المرحّلة': 'Net profit of {year} to retained earnings',
   'صافي خسارة {year} إلى الأرباح المرحّلة': 'Net loss of {year} to retained earnings',
   'الحساب "{name}" حساب إيرادات/مصروفات — لا يكون له رصيد افتتاحي في أول يوم من السنة؛ أدخل نتيجة السنة السابقة في حساب الأرباح المرحّلة': 'Account "{name}" is a revenue/expense account — it has no opening balance on the year\'s first day; enter last year\'s result in retained earnings',
+  'سبب إعادة الفتح مطلوب': 'The reopening reason is required',
+  'سبب إعادة الفتح يجب ألا يقل عن 5 أحرف': 'The reopening reason must be at least 5 characters',
+  'سبب إعادة الفتح يجب ألا يتجاوز 500 حرف': 'The reopening reason must not exceed 500 characters',
+  'لا يمكن إعادة فتح فترة في سنة مالية مغلقة — أعد فتح السنة المالية أولاً': 'A period of a closed fiscal year cannot be reopened — reopen the fiscal year first',
 };

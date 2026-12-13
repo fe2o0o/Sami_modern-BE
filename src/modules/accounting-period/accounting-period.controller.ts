@@ -1,3 +1,4 @@
+import { ReopenDto } from './dto/reopen.dto';
 import {
   Body,
   Controller,
@@ -69,8 +70,9 @@ export class AccountingPeriodController {
   @ApiOperation({ summary: 'إعادة فتح الفترة المحاسبية' })
   reopen(
     @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReopenDto,
     @CurrentUser('userId') actorId: string,
   ) {
-    return this.periodService.reopen(id, actorId).then((r) => (this.notify.periodChanged(id, 'reopened', actorId), r));
+    return this.periodService.reopen(id, dto.reason, actorId).then((r) => (this.notify.periodChanged(id, 'reopened', actorId), r));
   }
 }

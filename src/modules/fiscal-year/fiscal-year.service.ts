@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Not, Repository } from 'typeorm';
+import { logFiscalStatus } from '../accounting-period/fiscal-status-log';
 import { FiscalYear } from './entities/fiscal-year.entity';
 import { Role } from '../role/entities/role.entity';
 import { AccountingPeriod } from '../accounting-period/entities/accounting-period.entity';
@@ -246,15 +247,18 @@ export class FiscalYearService {
       fiscalYear.isClosed = true;
       fiscalYear.closedAt = new Date();
       fiscalYear.closedBy = actorId ?? null;
-      return repo.save(fiscalYear);
+      const saved = await repo.save(fiscalYear);
+      await logFiscalStatus(manager, { targetType: 'fiscal_year', targetId: id, fiscalYearId: id, action: 'closed', actorId });
+      return saved;
     });
   }
 
   // =========================
   // REOPEN (admin only) — the closing entry is reversed
   // =========================
-  async reopen(id: string, actorRoleId: string, actorId?: string): Promise<FiscalYear> {
+  async reopen(id: string, actorRoleId: string, reason: string, actorId?: string): Promise<FiscalYear> {
     await this.ensureAdmin(actorRoleId);
+    if (!reason?.trim()) throw new BadRequestException('سبب إعادة الفتح مطلوب');
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(FiscalYear);
       const fiscalYear = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
@@ -263,6 +267,17 @@ export class FiscalYearService {
         throw new BadRequestException('السنة المالية مفتوحة بالفعل');
       }
 
+      // The reason and who had closed it are kept in the log (QA M3).
+      await logFiscalStatus(manager, {
+        targetType: 'fiscal_year',
+        targetId: id,
+        fiscalYearId: id,
+        action: 'reopened',
+        reason,
+        actorId,
+        previousClosedBy: fiscalYear.closedBy,
+        previousClosedAt: fiscalYear.closedAt,
+      });
       fiscalYear.isClosed = false;
       fiscalYear.closedAt = null;
       fiscalYear.closedBy = null;
@@ -271,6 +286,48 @@ export class FiscalYearService {
       fiscalYear.closingJournalEntryId = null;
       return repo.save(fiscalYear);
     });
+  }
+
+  /**
+   * Close / reopen history of the year and its periods, newest first, with user
+   * names and (for reopens) the reason and who had closed it.
+   */
+  async statusLog(id: string) {
+    await this.getEntity(id);
+    const rows: {
+      id: string;
+      target_type: string;
+      target_id: string;
+      period_name: string | null;
+      action: string;
+      reason: string | null;
+      created_at: Date;
+      actor_name: string | null;
+      previous_closed_at: Date | null;
+      previous_closed_by_name: string | null;
+    }[] = await this.dataSource.query(
+      `SELECT l.id, l.target_type, l.target_id, p.name period_name, l.action, l.reason, l.created_at,
+              a.full_name actor_name, l.previous_closed_at, c.full_name previous_closed_by_name
+         FROM fiscal_status_logs l
+         LEFT JOIN accounting_periods p ON l.target_type = 'accounting_period' AND p.id = l.target_id
+         LEFT JOIN users a ON a.id = l.actor_id
+         LEFT JOIN users c ON c.id = l.previous_closed_by
+        WHERE l.fiscal_year_id = ? AND l.deleted_at IS NULL
+        ORDER BY l.created_at DESC`,
+      [id],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      targetType: r.target_type,
+      targetId: r.target_id,
+      periodName: r.period_name,
+      action: r.action,
+      reason: r.reason,
+      at: r.created_at,
+      actorName: r.actor_name,
+      previousClosedAt: r.previous_closed_at,
+      previousClosedByName: r.previous_closed_by_name,
+    }));
   }
 
   /** What closing the year will post (or posted): balances, net income, blocking problems. */

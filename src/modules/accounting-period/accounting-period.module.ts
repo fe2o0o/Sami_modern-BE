@@ -1,3 +1,4 @@
+import { FiscalStatusLog } from './entities/fiscal-status-log.entity';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccountingPeriod } from './entities/accounting-period.entity';
@@ -10,7 +11,7 @@ import { AccountingPeriodGeneratorService } from './services/accounting-period-g
  * NOTE: must not import FiscalYearModule — FiscalYearModule imports this one.
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([AccountingPeriod])],
+  imports: [TypeOrmModule.forFeature([AccountingPeriod, FiscalStatusLog])],
   controllers: [AccountingPeriodController],
   providers: [AccountingPeriodService, AccountingPeriodGeneratorService],
   exports: [AccountingPeriodService, AccountingPeriodGeneratorService, TypeOrmModule],
