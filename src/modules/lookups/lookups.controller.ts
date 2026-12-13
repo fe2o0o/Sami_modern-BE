@@ -34,6 +34,12 @@ export class LookupsController {
     return this.lookupsService.postingAccounts();
   }
 
+  @Get('product-account-options')
+  @ApiOperation({ summary: 'الحسابات المسموح بها لحسابات المنتج/التصنيف (مخزون، تكلفة، إيراد)' })
+  productAccountOptions() {
+    return this.lookupsService.productAccountOptions();
+  }
+
   @Get('cash-accounts')
   @ApiOperation({ summary: 'حسابات النقدية (لربط الخزائن)' })
   cashAccounts() {

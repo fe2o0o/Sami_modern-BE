@@ -1,3 +1,4 @@
+import { PRODUCT_ACCOUNT_FIELDS, accountFitsRule } from '../accounting-setting/account-rule.check';
 import { productUnitCosts } from '../product/product-cost.util';
 import { ManufacturingStage } from '../manufacturing/entities/manufacturing-stage.entity';
 import { Injectable } from '@nestjs/common';
@@ -315,6 +316,25 @@ export class LookupsService {
       name: `${r.accountCode} - ${r.accountNameAr}`,
       nameEn: r.accountNameEn ? `${r.accountCode} - ${r.accountNameEn}` : null,
     }));
+  }
+
+  /**
+   * The accounts each product / category account override may take (inventory,
+   * COGS, sales revenue) — the same rules the save enforces.
+   */
+  async productAccountOptions(): Promise<Record<string, LookupItem[]>> {
+    const rows = await this.accountRepository.find({ where: { allowPosting: true, isActive: true, isHeader: false }, order: { accountCode: 'ASC' } });
+    const out: Record<string, LookupItem[]> = {};
+    for (const { key, rule } of PRODUCT_ACCOUNT_FIELDS) {
+      out[key] = rows
+        .filter((r) => accountFitsRule(r, rule))
+        .map((r) => ({
+          id: r.id,
+          name: `${r.accountCode} - ${r.accountNameAr}`,
+          nameEn: r.accountNameEn ? `${r.accountCode} - ${r.accountNameEn}` : null,
+        }));
+    }
+    return out;
   }
 
   /** Active cash posting accounts (ASSET/CASH) — for treasury GL mapping. */
