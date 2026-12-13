@@ -28,6 +28,7 @@ import {
 } from '../journal-entry/journal-entry.service';
 import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 import { JournalLineBuilder } from '../journal-entry/journal-line-builder';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 /** `inventory_adjustments.source_type` of adjustments created by an approved stock-audit sheet. */
 export const STOCK_AUDIT_SOURCE = 'stock_audit';
@@ -238,12 +239,7 @@ export class InventoryAdjustmentPostingService {
       }
     }
 
-    const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
-      accountId: l.accountId,
-      debit: l.credit,
-      credit: l.debit,
-      description: l.description ? `عكس: ${l.description}` : 'عكس تسوية مخزون',
-    }));
+    const reversalLines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس تسوية مخزون');
     const reversalEntry = await this.journalService.createSystemJournalEntry(
       {
         sourceType: JournalSourceType.INVENTORY_ADJUSTMENT,

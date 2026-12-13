@@ -1,7 +1,7 @@
 import { JournalLineInput } from './journal-entry.rules';
 import { round2 } from './journal-entry.rules';
 
-type LineDims = Pick<JournalLineInput, 'branchId' | 'customerId' | 'supplierId' | 'warehouseId' | 'productId'>;
+type LineDims = Pick<JournalLineInput, 'branchId' | 'customerId' | 'supplierId' | 'treasuryId' | 'bankAccountId' | 'warehouseId' | 'productId'>;
 
 /**
  * Accumulates document postings into balanced journal lines. Lines are keyed by
@@ -18,10 +18,12 @@ export class JournalLineBuilder {
       branchId: dims.branchId ?? null,
       customerId: dims.customerId ?? null,
       supplierId: dims.supplierId ?? null,
+      treasuryId: dims.treasuryId ?? null,
+      bankAccountId: dims.bankAccountId ?? null,
       warehouseId: dims.warehouseId ?? null,
       productId: dims.productId ?? null,
     };
-    const key = [accountId, description, d.branchId, d.customerId, d.supplierId, d.warehouseId, d.productId].join('|');
+    const key = [accountId, description, d.branchId, d.customerId, d.supplierId, d.treasuryId, d.bankAccountId, d.warehouseId, d.productId].join('|');
     const e = this.acc.get(key) ?? { accountId, debit: 0, credit: 0, description, ...d };
     e.debit = round2(e.debit + (debit || 0));
     e.credit = round2(e.credit + (credit || 0));

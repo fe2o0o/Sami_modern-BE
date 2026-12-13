@@ -48,6 +48,7 @@ import { ProductStage } from '../product/entities/product-stage.entity';
 import { WarehouseStock } from '../stock/entities/warehouse-stock.entity';
 import { noCostMessage, stockLinesWithoutCost } from './product-unit-cost.util';
 import { missingAccountMessage } from '../product/product-accounts';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 /**
  * Owns the accounting/inventory side-effects of a sales invoice. Posting and
@@ -481,12 +482,7 @@ export class SalesInvoicePostingService {
       }
 
       // Reverse the journal via an opposite POSTED entry.
-      const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
-        accountId: l.accountId,
-        debit: l.credit,
-        credit: l.debit,
-        description: l.description ? `عكس: ${l.description}` : 'عكس فاتورة مبيعات',
-      }));
+      const reversalLines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس فاتورة مبيعات');
       const reversalEntry = await this.journalService.createSystemJournalEntry(
         {
           sourceType: JournalSourceType.SALES_INVOICE,
@@ -524,14 +520,7 @@ export class SalesInvoicePostingService {
             branchId: invoice.branchId,
             description: `عكس ${full.description ?? 'تسوية تكلفة مبيعات'} — ${dto.reason}`,
             reversalOfJournalEntryId: full.id,
-            lines: full.lines.map((l) => ({
-              accountId: l.accountId,
-              debit: Number(l.credit) || 0,
-              credit: Number(l.debit) || 0,
-              description: l.description ? `عكس: ${l.description}` : 'عكس تسوية تكلفة',
-              productId: l.productId ?? null,
-              warehouseId: l.warehouseId ?? null,
-            })),
+            lines: buildReversalLines(full.lines, 'عكس تسوية تكلفة'),
             actorId,
           },
           manager,
@@ -679,7 +668,10 @@ export class SalesInvoicePostingService {
       b.add(settings.customerControlAccountId!, invoice.totalAmount, 0, `مديونية العميل ${customerName} — ${ref}`, { customerId: invoice.customerId });
     } else {
       for (const part of this.cashCollections(invoice)) {
-        b.add(part.cashAccountId, part.amount, 0, `تحصيل نقدي — ${ref} — العميل: ${customerName}`);
+        // Tagged with the split's treasury / bank when it names one (two splits into
+        // different treasuries on one GL account stay two lines).
+        b.add(part.cashAccountId, part.amount, 0, `تحصيل نقدي — ${ref} — العميل: ${customerName}`,
+          { treasuryId: part.treasuryId ?? null, bankAccountId: part.treasuryId ? null : part.bankAccountId ?? null });
       }
     }
 

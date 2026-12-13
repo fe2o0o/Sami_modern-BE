@@ -6,6 +6,7 @@ import { TreasuryLedgerService } from '../treasury/treasury-ledger.service';
 import { TreasuryTransactionType } from '../treasury/enums/treasury-transaction.enum';
 import { BankLedgerService } from '../bank-account/bank-ledger.service';
 import { BankTransactionType } from '../bank-account/enums/bank-transaction.enum';
+import { tagCashJournalLine } from '../journal-entry/cash-line-tag';
 
 /** Which cash document is driving the movement (picks the subledger label + side). */
 export type CashDocumentKind =
@@ -75,35 +76,35 @@ export class CashSubledgerService {
       actorId: input.actorId,
     };
 
-    if (input.bankAccountId) {
-      await this.bankLedger.record(
-        { bankAccountId: input.bankAccountId, type: this.bankType(inflow, reversal), ...base },
-        manager,
-      );
-      return;
-    }
-    if (input.treasuryId) {
-      await this.treasuryLedger.record(
-        { treasuryId: input.treasuryId, type: this.treasuryType(input.documentKind, reversal), ...base },
-        manager,
-      );
-      return;
-    }
+    const box: { kind: 'treasury' | 'bank'; id: string } | null = input.bankAccountId
+      ? { kind: 'bank', id: input.bankAccountId }
+      : input.treasuryId
+        ? { kind: 'treasury', id: input.treasuryId }
+        : await this.resolveCashbox(input, manager);
+    // else (null): GL cash account not tied to an operational treasury/bank — nothing to mirror.
+    if (!box) return;
 
-    const box = await this.resolveCashbox(input, manager);
-    if (box?.kind === 'treasury') {
+    if (box.kind === 'treasury') {
       await this.treasuryLedger.record(
         { treasuryId: box.id, type: this.treasuryType(input.documentKind, reversal), ...base },
         manager,
       );
-    } else if (box?.kind === 'bank') {
+    } else {
       await this.bankLedger.record(
         { bankAccountId: box.id, type: this.bankType(inflow, reversal), ...base },
         manager,
       );
     }
-    // else: GL cash account not tied to an operational treasury/bank — nothing to mirror.
+    // The document's cash journal line names the same cashbook (H1).
+    await tagCashJournalLine(manager, {
+      journalEntryId: input.journalEntryId,
+      treasuryId: box.kind === 'treasury' ? box.id : null,
+      bankAccountId: box.kind === 'bank' ? box.id : null,
+      amount: input.amount,
+      moneyIn: inflow,
+    });
   }
+
 
   /**
    * The cashbook of a document that names only its GL cash account (older documents,

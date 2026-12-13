@@ -11,7 +11,8 @@ import { TreasuryTransactionType } from '../treasury/enums/treasury-transaction.
 import { BankTransactionType } from '../bank-account/enums/bank-transaction.enum';
 import { JournalEntryService } from '../journal-entry/journal-entry.service';
 import { JournalEntry } from '../journal-entry/entities/journal-entry.entity';
-import { JournalLineInput } from '../journal-entry/journal-entry.rules';
+import { JournalLineInput, buildReversalLines } from '../journal-entry/journal-entry.rules';
+import { tagCashJournalLine } from '../journal-entry/cash-line-tag';
 import { HrCashMethod } from './enums/advance.enum';
 import { ChartOfAccount } from '../chart-of-account/entities/chart-of-account.entity';
 
@@ -142,6 +143,14 @@ export class HrPostingHelper {
       const type = row.reversal ? BankTransactionType.REVERSAL : row.moneyIn ? BankTransactionType.RECEIPT : BankTransactionType.PAYMENT;
       await this.bankLedger.record({ bankAccountId: ref.bankAccountId!, type, ...base }, manager);
     }
+    // The cash journal line names the same treasury / bank (H1).
+    await tagCashJournalLine(manager, {
+      journalEntryId: row.journalEntryId,
+      treasuryId: ref.method === HrCashMethod.TREASURY ? ref.treasuryId : null,
+      bankAccountId: ref.method === HrCashMethod.TREASURY ? null : ref.bankAccountId,
+      amount: row.amount,
+      moneyIn: row.moneyIn,
+    });
   }
 
   /** Opposite entry of `journalEntryId` on `date` (lines swapped, dimensions kept), original marked reversed. */
@@ -153,16 +162,7 @@ export class HrPostingHelper {
     const original = await manager.getRepository(JournalEntry).findOne({ where: { id: journalEntryId }, relations: { lines: true } });
     if (!original) throw new BadRequestException('تعذّر إيجاد القيد الأصلي');
     const { period } = await this.context(opts.date, manager);
-    const lines: JournalLineInput[] = original.lines.map((l) => ({
-      accountId: l.accountId,
-      debit: Number(l.credit) || 0,
-      credit: Number(l.debit) || 0,
-      description: l.description ? `عكس: ${l.description}` : 'عكس',
-      branchId: l.branchId,
-      employeeId: l.employeeId,
-      productId: l.productId,
-      warehouseId: l.warehouseId,
-    }));
+    const lines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس');
     const reversal = await this.journals.createSystemJournalEntry(
       {
         sourceType: opts.sourceType,

@@ -45,6 +45,7 @@ import { fulfilmentState } from '../sales-delivery/delivery-progress.util';
 import { SalesDelivery } from '../sales-delivery/entities/sales-delivery.entity';
 import { SalesInvoiceItem } from '../sales-invoice/entities/sales-invoice-item.entity';
 import { missingAccountMessage } from '../product/product-accounts';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 /**
  * Accounting/inventory side-effects of a sales return — the inverse of a sale
@@ -226,12 +227,7 @@ export class SalesReturnPostingService {
       // A zero-value return posted no journal — nothing to mirror back.
       let reversalEntry: { id: string } | null = null;
       if (original) {
-        const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
-          accountId: l.accountId,
-          debit: l.credit,
-          credit: l.debit,
-          description: l.description ? `عكس: ${l.description}` : 'عكس مردود مبيعات',
-        }));
+        const reversalLines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس مردود مبيعات');
         reversalEntry = await this.journalService.createSystemJournalEntry(
           {
             sourceType: JournalSourceType.SALES_RETURN,
@@ -270,14 +266,7 @@ export class SalesReturnPostingService {
             branchId: ret.branchId,
             description: `عكس ${full.description ?? 'قيد تصحيح مردود'} — ${dto.reason}`,
             reversalOfJournalEntryId: full.id,
-            lines: full.lines.map((l) => ({
-              accountId: l.accountId,
-              debit: l.credit,
-              credit: l.debit,
-              description: l.description ? `عكس: ${l.description}` : 'عكس قيد تصحيح مردود',
-              productId: l.productId,
-              warehouseId: l.warehouseId,
-            })),
+            lines: buildReversalLines(full.lines, 'عكس قيد تصحيح مردود'),
             actorId,
           },
           manager,
