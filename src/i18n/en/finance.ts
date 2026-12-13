@@ -389,4 +389,5 @@ export const finance: Record<string, string> = {
   'مرحلة التصنيع غير موجودة': 'Manufacturing stage not found',
   'تم حفظ الربط': 'Link saved',
   'تم حفظ الإعداد': 'Setting saved',
+  'تقارير مراكز التكلفة': 'Cost center reports',
 };

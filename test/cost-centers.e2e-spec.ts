@@ -11,6 +11,8 @@ import { GeneralLedgerService } from '../src/modules/accounting-report/general-l
 import { GeneralLedgerQueryDto } from '../src/modules/accounting-report/dto/general-ledger-query.dto';
 import { businessToday } from '../src/common/utils/business-date.util';
 import { CostCenterMappingService } from '../src/modules/cost-center/cost-center-mapping.service';
+import { CostCenterReportService } from '../src/modules/cost-center/cost-center-report.service';
+import { FinancialStatementsService } from '../src/modules/accounting-report/financial-statements.service';
 import { JournalSourceType } from '../src/modules/journal-entry/enums/journal-entry.enum';
 import { buildReversalLines } from '../src/modules/journal-entry/journal-entry.rules';
 
@@ -456,6 +458,108 @@ const enabled = process.env.COST_CENTERS_DB_TEST === '1';
         'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
         [defaults.r, ctx.revenue],
       );
+      await ds.query(
+        'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
+        [defaults.e, ctx.expense],
+      );
+    }
+  }, 120000);
+
+  it('phase 3: reports — centers total equals the income statement; unallocated and production pick up new lines', async () => {
+    const header = await center('E2E-CC', 'E2E إنتاج');
+    const workshop = await center('E2E-CC-1', 'E2E ورشة', header.id); // type production
+    const reports = app.get(CostCenterReportService);
+    const journals = app.get(JournalEntryService);
+    const q = {
+      fiscalYearId: ctx.period.fiscal_year_id,
+      fromDate: today,
+      toDate: today,
+    };
+    const [defaults] = await ds.query<{ e: string | null }[]>(
+      'SELECT default_cost_center_id AS e FROM chart_of_accounts WHERE id = ?',
+      [ctx.expense],
+    );
+    await ds.query(
+      'UPDATE chart_of_accounts SET default_cost_center_id = NULL WHERE id = ?',
+      [ctx.expense],
+    );
+    const amountOf = (
+      r: Awaited<ReturnType<typeof reports.income>>,
+      key: string,
+    ) => r.rows.find((x) => x.accountId === ctx.expense)?.amounts[key] ?? 0;
+    const unallocatedOf = (
+      r: Awaited<ReturnType<typeof reports.unallocated>>,
+    ) =>
+      r.rows
+        .filter((x) => x.accountId === ctx.expense && x.sourceType === 'manual')
+        .reduce((s, x) => s + x.amount, 0);
+    const month = today.slice(0, 7);
+    const prodOf = (r: Awaited<ReturnType<typeof reports.production>>) =>
+      r.rows.find((x) => x.centerId === workshop.id && x.month === month)
+        ?.overheadActual ?? 0;
+
+    const beforeIncome = await reports.income(q, null);
+    const beforeUn = await reports.unallocated(q, null);
+    const beforeProd = await reports.production(q, null);
+    const posted: string[] = [];
+    try {
+      const tagged = await manualDraft([
+        {
+          accountId: ctx.expense,
+          debit: 30,
+          credit: 0,
+          costCenterId: workshop.id,
+        },
+        {
+          accountId: ctx.cash,
+          debit: 0,
+          credit: 30,
+          treasuryId: ctx.treasuryId,
+        },
+      ]);
+      posted.push((await journals.post(tagged.id, ctx.adminId)).id);
+      const plain = await manualDraft([
+        { accountId: ctx.expense, debit: 7, credit: 0 },
+        {
+          accountId: ctx.cash,
+          debit: 0,
+          credit: 7,
+          treasuryId: ctx.treasuryId,
+        },
+      ]);
+      posted.push((await journals.post(plain.id, ctx.adminId)).id);
+
+      const income = await reports.income(q, null);
+      expect(
+        amountOf(income, workshop.id) - amountOf(beforeIncome, workshop.id),
+      ).toBeCloseTo(30, 2);
+      expect(amountOf(income, '') - amountOf(beforeIncome, '')).toBeCloseTo(
+        7,
+        2,
+      );
+      // Σ over all centers (incl. unallocated) = the income statement's net profit.
+      const statement = await app
+        .get(FinancialStatementsService)
+        .incomeStatement(q, null);
+      const net = income.rows.reduce(
+        (s, r) => s + (r.section === 'revenue' ? r.total : -r.total),
+        0,
+      );
+      expect(net).toBeCloseTo(statement.netProfit, 2);
+      expect(income.centers.some((c) => c.id === header.id && c.isHeader)).toBe(
+        true,
+      );
+
+      const un = await reports.unallocated(q, null);
+      expect(unallocatedOf(un) - unallocatedOf(beforeUn)).toBeCloseTo(7, 2);
+
+      const prod = await reports.production(q, null);
+      expect(prodOf(prod) - prodOf(beforeProd)).toBeCloseTo(30, 2);
+
+      const mob = await reports.makeOrBuy(q, null);
+      expect(Array.isArray(mob.rows)).toBe(true);
+    } finally {
+      for (const id of posted) await reverse(id);
       await ds.query(
         'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
         [defaults.e, ctx.expense],

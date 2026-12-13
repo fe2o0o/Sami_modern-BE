@@ -348,6 +348,11 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
         actions: [A.VIEW],
       },
       {
+        module: 'report_cost_centers',
+        labelAr: 'تقارير مراكز التكلفة',
+        actions: [A.VIEW],
+      },
+      {
         module: 'report_commissions',
         labelAr: 'عمولات الموظفين',
         actions: [A.VIEW],
