@@ -100,6 +100,13 @@ export class FiscalYearController {
     return this.fiscalYearService.setCurrent(id);
   }
 
+  @Get(':id/closing-preview')
+  @RequirePermissions('fiscal_years.view')
+  @ApiOperation({ summary: 'معاينة قيد إقفال السنة المالية' })
+  closingPreview(@Param('id', ParseUUIDPipe) id: string) {
+    return this.fiscalYearService.closingPreview(id);
+  }
+
   @Post(':id/close')
   @RequirePermissions('fiscal_years.manage')
   @ResponseMessage('تم إقفال السنة المالية بنجاح')
@@ -120,6 +127,6 @@ export class FiscalYearController {
     @CurrentUser('roleId') roleId: string,
     @CurrentUser('userId') actorId: string,
   ) {
-    return this.fiscalYearService.reopen(id, roleId).then((r) => (this.notify.fiscalYearChanged(id, 'reopened', actorId), r));
+    return this.fiscalYearService.reopen(id, roleId, actorId).then((r) => (this.notify.fiscalYearChanged(id, 'reopened', actorId), r));
   }
 }

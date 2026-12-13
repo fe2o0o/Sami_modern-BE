@@ -51,6 +51,7 @@ import { TreasuryLedgerService } from '../treasury/treasury-ledger.service';
 import { BankLedgerService } from '../bank-account/bank-ledger.service';
 import { TreasuryTransactionType } from '../treasury/enums/treasury-transaction.enum';
 import { BankTransactionType } from '../bank-account/enums/bank-transaction.enum';
+import { AccountType } from '../chart-of-account/enums/account.enum';
 import {
   AccountingImpact,
   OpeningBalanceAccountingBuilder,
@@ -1129,6 +1130,20 @@ export class OpeningBalanceService {
           }
           markKey(`acc:${row.accountId}`);
           this.checkStoredAccount(row, ctx, errors, 'الحساب');
+          // A year's revenue / expenses start at zero: last year's result belongs in
+          // retained earnings (closed by the year-end closing). Only a mid-year start
+          // (opening date after the year's first day) may bring the year-to-date figures.
+          const account = ctx.accountsById.get(row.accountId);
+          if (
+            account &&
+            (account.accountType === AccountType.REVENUE || account.accountType === AccountType.EXPENSE) &&
+            fiscalYear &&
+            new Date(openingBalance.openingDate).getTime() <= new Date(fiscalYear.startDate).getTime()
+          ) {
+            errors.push(
+              `الحساب "${account.accountNameAr}" حساب إيرادات/مصروفات — لا يكون له رصيد افتتاحي في أول يوم من السنة؛ أدخل نتيجة السنة السابقة في حساب الأرباح المرحّلة`,
+            );
+          }
         }
       }
     }

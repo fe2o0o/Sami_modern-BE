@@ -120,4 +120,9 @@ export class AccountingSetting extends BaseEntity {
   /** Equity account used to auto-balance opening balances. */
   @Column({ type: 'uuid', nullable: true })
   openingBalanceEquityAccountId!: string | null;
+
+  // ── Year-end closing ───────────────────────────────────
+  /** Equity account a fiscal year's net income is closed into when the year is closed. */
+  @Column({ type: 'uuid', nullable: true })
+  retainedEarningsAccountId!: string | null;
 }

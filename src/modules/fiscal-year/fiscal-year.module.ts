@@ -6,14 +6,17 @@ import { AccountingPeriod } from '../accounting-period/entities/accounting-perio
 import { AccountingPeriodModule } from '../accounting-period/accounting-period.module';
 import { FiscalYearService } from './fiscal-year.service';
 import { FiscalYearController } from './fiscal-year.controller';
+import { FiscalYearClosingService } from './fiscal-year-closing.service';
+import { JournalEntryModule } from '../journal-entry/journal-entry.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([FiscalYear, Role, AccountingPeriod]),
     AccountingPeriodModule,
+    JournalEntryModule,
   ],
   controllers: [FiscalYearController],
-  providers: [FiscalYearService],
+  providers: [FiscalYearService, FiscalYearClosingService],
   exports: [FiscalYearService, TypeOrmModule],
 })
 export class FiscalYearModule {}

@@ -53,6 +53,12 @@ export interface CreateSystemJournalEntryInput {
   lines: JournalLineInput[];
   actorId?: string | null;
   reversalOfJournalEntryId?: string | null;
+  /**
+   * Year-end closing entry (or its reversal): posts on the fiscal year's last day
+   * although its periods are already closed, and closes accounts that were
+   * deactivated after they got a balance. Used ONLY by the fiscal-year closing.
+   */
+  closing?: boolean;
 }
 
 /** A row in the journal-entry list (enriched with the period name). */
@@ -176,13 +182,18 @@ export class JournalEntryService {
       input.accountingPeriodId,
       input.entryDate,
       manager,
+      input.closing ?? false,
     );
 
     const accounts = await this.loadPostableAccounts(
       lines.map((l) => l.accountId),
       manager,
     );
-    validateAccounts(lines, accounts);
+    if (input.closing) {
+      if (lines.some((l) => !accounts.has(l.accountId))) throw new BadRequestException('أحد الحسابات المختارة غير موجود');
+    } else {
+      validateAccounts(lines, accounts);
+    }
 
     const { totalDebit, totalCredit } = computeTotals(lines);
     assertPostable(totalDebit, totalCredit);
@@ -841,6 +852,7 @@ export class JournalEntryService {
     accountingPeriodId: string,
     entryDate: string,
     manager: EntityManager,
+    allowClosedPeriod = false,
   ): Promise<{ fiscalYear: FiscalYear; period: AccountingPeriod }> {
     const fiscalYear = await manager.getRepository(FiscalYear).findOne({
       where: { id: fiscalYearId },
@@ -863,7 +875,7 @@ export class JournalEntryService {
         'الفترة المحاسبية لا تتبع السنة المالية المختارة',
       );
     }
-    if (period.isClosed) {
+    if (period.isClosed && !allowClosedPeriod) {
       throw new BadRequestException('لا يمكن الترحيل إلى فترة محاسبية مغلقة');
     }
 

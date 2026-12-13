@@ -113,4 +113,8 @@ export class UpdateAccountingSettingDto {
   // ── Opening Balances ──
   @AccountId()
   openingBalanceEquityAccountId?: string | null;
+
+  // ── Year-end closing ──
+  @AccountId()
+  retainedEarningsAccountId?: string | null;
 }

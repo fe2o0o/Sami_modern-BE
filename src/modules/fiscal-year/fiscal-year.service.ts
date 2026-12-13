@@ -16,6 +16,7 @@ import { UpdateFiscalYearDto } from './dto/update-fiscal-year.dto';
 import { QueryFiscalYearDto } from './dto/query-fiscal-year.dto';
 import { PaginatedResult } from '../../common/interfaces/api-response.interface';
 import { paginate } from '../../common/utils/pagination.util';
+import { FiscalYearClosingService } from './fiscal-year-closing.service';
 
 /** Fiscal year enriched with its accounting-period counters. */
 export interface FiscalYearWithStats extends FiscalYear {
@@ -37,6 +38,7 @@ export class FiscalYearService {
     private readonly periodRepository: Repository<AccountingPeriod>,
     private readonly periodGenerator: AccountingPeriodGeneratorService,
     private readonly dataSource: DataSource,
+    private readonly closing: FiscalYearClosingService,
   ) {}
 
   // =========================
@@ -221,42 +223,59 @@ export class FiscalYearService {
   // CLOSE
   // =========================
   async close(id: string, actorId?: string): Promise<FiscalYear> {
-    const fiscalYear = await this.getEntity(id);
-    if (fiscalYear.isClosed) {
-      throw new BadRequestException('السنة المالية مغلقة بالفعل');
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(FiscalYear);
+      const fiscalYear = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!fiscalYear) throw new NotFoundException('السنة المالية غير موجودة');
+      if (fiscalYear.isClosed) {
+        throw new BadRequestException('السنة المالية مغلقة بالفعل');
+      }
 
-    // A fiscal year can only close once every accounting period is closed.
-    const openPeriods = await this.periodRepository.count({
-      where: { fiscalYearId: id, isClosed: false },
+      // A fiscal year can only close once every accounting period is closed.
+      const openPeriods = await manager.getRepository(AccountingPeriod).count({
+        where: { fiscalYearId: id, isClosed: false },
+      });
+      if (openPeriods > 0) {
+        throw new BadRequestException(
+          'لا يمكن إقفال السنة المالية قبل إقفال جميع الفترات المحاسبية',
+        );
+      }
+
+      // Year-end closing entry: revenue & expenses → retained earnings (while still open).
+      fiscalYear.closingJournalEntryId = await this.closing.postClosingEntry(fiscalYear, manager, actorId);
+      fiscalYear.isClosed = true;
+      fiscalYear.closedAt = new Date();
+      fiscalYear.closedBy = actorId ?? null;
+      return repo.save(fiscalYear);
     });
-    if (openPeriods > 0) {
-      throw new BadRequestException(
-        'لا يمكن إغلاق السنة المالية قبل إغلاق جميع الفترات المحاسبية',
-      );
-    }
-
-    // Future: no draft journal entries / no pending documents.
-    fiscalYear.isClosed = true;
-    fiscalYear.closedAt = new Date();
-    fiscalYear.closedBy = actorId ?? null;
-    return this.fiscalYearRepository.save(fiscalYear);
   }
 
   // =========================
-  // REOPEN (admin only)
+  // REOPEN (admin only) — the closing entry is reversed
   // =========================
-  async reopen(id: string, actorRoleId: string): Promise<FiscalYear> {
+  async reopen(id: string, actorRoleId: string, actorId?: string): Promise<FiscalYear> {
     await this.ensureAdmin(actorRoleId);
-    const fiscalYear = await this.getEntity(id);
-    if (!fiscalYear.isClosed) {
-      throw new BadRequestException('السنة المالية مفتوحة بالفعل');
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(FiscalYear);
+      const fiscalYear = await repo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!fiscalYear) throw new NotFoundException('السنة المالية غير موجودة');
+      if (!fiscalYear.isClosed) {
+        throw new BadRequestException('السنة المالية مفتوحة بالفعل');
+      }
 
-    fiscalYear.isClosed = false;
-    fiscalYear.closedAt = null;
-    fiscalYear.closedBy = null;
-    return this.fiscalYearRepository.save(fiscalYear);
+      fiscalYear.isClosed = false;
+      fiscalYear.closedAt = null;
+      fiscalYear.closedBy = null;
+      await repo.save(fiscalYear);
+      await this.closing.reverseClosingEntry(fiscalYear, manager, actorId);
+      fiscalYear.closingJournalEntryId = null;
+      return repo.save(fiscalYear);
+    });
+  }
+
+  /** What closing the year will post (or posted): balances, net income, blocking problems. */
+  closingPreview(id: string) {
+    return this.closing.preview(id);
   }
 
   // =========================================================

@@ -3,6 +3,7 @@ import { applyBranchScope } from "../../common/utils/branch-scope.util";
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository, SelectQueryBuilder } from 'typeorm';
 import { JournalEntryLine } from '../journal-entry/entities/journal-entry-line.entity';
+import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 import { ChartOfAccount } from '../chart-of-account/entities/chart-of-account.entity';
 import { FiscalYear } from '../fiscal-year/entities/fiscal-year.entity';
 import { AccountingPeriod } from '../accounting-period/entities/accounting-period.entity';
@@ -83,7 +84,9 @@ export class TrialBalanceService {
       this.aggregate(query, (qb) =>
         qb
           .andWhere('je.entryDate >= :from', { from })
-          .andWhere('je.entryDate <= :to', { to }),
+          .andWhere('je.entryDate <= :to', { to })
+          // Pre-closing movement: the year-end closing entry only shows in later openings.
+          .andWhere('je.sourceType <> :closing', { closing: JournalSourceType.FISCAL_YEAR_CLOSING }),
       ),
     ]);
 
