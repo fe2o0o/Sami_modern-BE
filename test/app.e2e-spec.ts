@@ -16,11 +16,11 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  // The app answers a public liveness probe (the old «Hello World» root is gone).
+  it('/health (GET)', async () => {
+    const res = await request(app.getHttpServer()).get('/health').expect(200);
+    const body = res.body as { status?: string; data?: { status?: string } };
+    expect(body.data?.status ?? body.status).toBe('ok');
   });
 
   afterEach(async () => {
