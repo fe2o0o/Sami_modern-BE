@@ -269,6 +269,7 @@ export const masterData: Record<string, string> = {
   'حساب سلف الموظفين': 'Employee advances account',
   'حساب عُهد الموظفين': 'Employee custody account',
   'حساب سلف الموظفين وحساب عُهد الموظفين يجب أن يكونا حسابين مختلفين': 'The employee advances and custody accounts must be different accounts',
+  'حساب رسوم التصنيع يجب أن يكون حساباً مستقلاً عن حساب الرواتب وحساب العمولات': 'The manufacturing fee account must be separate from the salaries and commissions accounts',
   'الحد الأقصى للسلفة يجب أن يكون رقماً': 'The maximum advance must be a number',
   'الحد الأقصى للسلفة يجب أن يكون أكبر من صفر': 'The maximum advance must be greater than zero',
   'لم يتم العثور على السلفة': 'Advance not found',

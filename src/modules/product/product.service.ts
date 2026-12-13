@@ -1,3 +1,5 @@
+import { ChartOfAccount } from '../chart-of-account/entities/chart-of-account.entity';
+import { assertProductAccounts } from '../accounting-setting/account-rule.check';
 import {
   BadRequestException,
   ConflictException,
@@ -190,6 +192,7 @@ export class ProductService {
   // =========================================================
   async create(dto: CreateProductDto): Promise<Product> {
     // Validate first: a failure after the code is generated would burn the number.
+    await assertProductAccounts(this.dataSource.getRepository(ChartOfAccount), dto);
     if (dto.barcode) {
       await this.ensureUnique('barcode', dto.barcode, undefined, 'الباركود مستخدم بالفعل');
     }
@@ -393,6 +396,7 @@ export class ProductService {
     if (dto.barcode && dto.barcode !== product.barcode) {
       await this.ensureUnique('barcode', dto.barcode, id, 'الباركود مستخدم بالفعل');
     }
+    await assertProductAccounts(this.dataSource.getRepository(ChartOfAccount), dto, product);
     const { components, stages, ...rest } = dto;
     Object.assign(product, rest, this.inventoryFlag({ ...product, ...rest }));
     if (product.isManufactured) {

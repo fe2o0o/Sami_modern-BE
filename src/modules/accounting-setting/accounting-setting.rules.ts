@@ -104,14 +104,13 @@ export const SETTING_ACCOUNT_RULES: SettingAccountRule[] = [
     subTypes: [],
   },
   {
+    // Credited with the internal manufacturing cost of produced goods, so it must
+    // be a dedicated manufacturing-cost account (sub-type «مصروف صناعي») — never a
+    // general operating expense such as salaries or commissions (QA H2).
     key: 'manufacturingFeeAccountId',
     label: 'حساب رسوم التصنيع (داخلي)',
     accountType: AccountType.EXPENSE,
-    subTypes: [
-      AccountSubType.MANUFACTURING_EXPENSE,
-      AccountSubType.OPERATING_EXPENSE,
-      AccountSubType.OTHER_EXPENSE,
-    ],
+    subTypes: [AccountSubType.MANUFACTURING_EXPENSE],
   },
   {
     key: 'defaultCashAccountId',

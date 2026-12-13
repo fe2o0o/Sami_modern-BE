@@ -1,3 +1,5 @@
+import { ChartOfAccount } from '../chart-of-account/entities/chart-of-account.entity';
+import { assertProductAccounts } from '../accounting-setting/account-rule.check';
 import {
   BadRequestException,
   ConflictException,
@@ -112,6 +114,7 @@ export class ProductCategoryService {
   // CREATE
   // =========================================================
   async create(dto: CreateProductCategoryDto): Promise<ProductCategory> {
+    await assertProductAccounts(this.dataSource.getRepository(ChartOfAccount), dto);
     const code = await this.codeSettings.resolveCode('product_category', dto.code);
     await this.ensureCodeUnique(code);
 
@@ -186,6 +189,7 @@ export class ProductCategoryService {
     dto: UpdateProductCategoryDto,
   ): Promise<ProductCategory> {
     const category = await this.findOne(id);
+    await assertProductAccounts(this.dataSource.getRepository(ChartOfAccount), dto, category);
 
     if (dto.code && dto.code !== category.code) {
       await this.ensureCodeUnique(dto.code, id);
