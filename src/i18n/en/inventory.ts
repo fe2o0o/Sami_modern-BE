@@ -39,6 +39,8 @@ export const inventory: Record<string, string> = {
   'تم تحديث التحويل بنجاح': 'Stock transfer updated successfully',
   'تم حذف التحويل بنجاح': 'Stock transfer deleted successfully',
   'تم ترحيل التحويل بنجاح': 'Stock transfer posted successfully',
+  'لا يمكن عكس التحويل لأن المتاح من «{name}» في المخزن المحوَّل إليه {available} فقط والمطلوب إرجاعه {qty}':
+    "The transfer can't be reversed: only {available} of «{name}» is available in the destination warehouse, and {qty} must be returned",
   'تم عكس التحويل بنجاح': 'Stock transfer reversed successfully',
   'لم يتم العثور على التحويل': 'Stock transfer not found',
   'لا يمكن ترحيل تحويل غير مسودة': 'Only a draft transfer can be posted',

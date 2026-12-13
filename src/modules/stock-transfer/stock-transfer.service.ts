@@ -20,6 +20,7 @@ import { Warehouse } from '../warehouse/entities/warehouse.entity';
 import { FiscalYear } from '../fiscal-year/entities/fiscal-year.entity';
 import { User } from '../user/entities/user.entity';
 import { StockLineInput, StockService } from '../stock/stock.service';
+import { WarehouseStock } from '../stock/entities/warehouse-stock.entity';
 import { StockMovementType } from '../stock/enums/stock.enum';
 import { SequenceService } from '../sequence/sequence.service';
 import { paginate } from '../../common/utils/pagination.util';
@@ -41,6 +42,7 @@ export interface StockTransferListItem {
 function round2(v: number): number {
   return Math.round((v + Number.EPSILON) * 100) / 100;
 }
+const round3 = (v: number): number => Math.round((v + Number.EPSILON) * 1000) / 1000;
 
 @Injectable()
 export class StockTransferService {
@@ -194,12 +196,22 @@ export class StockTransferService {
       if (transfer.status !== StockTransferStatus.POSTED) {
         throw new BadRequestException('لا يمكن عكس تحويل غير مُرحّل');
       }
+      // The goods must still be free in the destination warehouse — not sold,
+      // moved on, or reserved for a customer since they arrived.
+      await this.assertReturnable(transfer, manager);
       for (const item of transfer.items) {
-        // Take back from destination (may go negative) and return to source.
+        // Take back from destination at the cost they were moved at (not the
+        // destination's current average) and return to source at that cost.
         await this.stockService.issue(
-          [{ warehouseId: transfer.toWarehouseId, productId: item.productId, quantity: item.quantity }],
+          [{
+            warehouseId: transfer.toWarehouseId,
+            productId: item.productId,
+            productName: item.productName ?? undefined,
+            quantity: item.quantity,
+            exactUnitCost: item.unitCost,
+          }],
           manager,
-          { ...this.opts(transfer.transferNumber, transfer, actorId, StockMovementType.TRANSFER, dto.reversalDate), allowNegative: true },
+          { ...this.opts(transfer.transferNumber, transfer, actorId, StockMovementType.TRANSFER, dto.reversalDate), respectReservations: true },
         );
         await this.stockService.receive(
           [{ warehouseId: transfer.fromWarehouseId, productId: item.productId, quantity: item.quantity, unitCost: item.unitCost }],
@@ -412,6 +424,33 @@ export class StockTransferService {
     }
     const count = await this.warehouseRepository.count({ where: { id: In([dto.fromWarehouseId, dto.toWarehouseId]) } });
     if (count < 2) throw new NotFoundException('أحد المخازن غير موجود');
+  }
+
+  /**
+   * A transfer can only be undone while its goods are still free in the
+   * destination warehouse: on hand minus what is reserved for customers'
+   * invoices / production, summed per product (a product may sit on several
+   * lines). Rows are locked so a concurrent sale can't slip in between.
+   */
+  private async assertReturnable(transfer: StockTransfer, manager: EntityManager): Promise<void> {
+    const needed = new Map<string, { qty: number; name: string }>();
+    for (const i of transfer.items) {
+      const cur = needed.get(i.productId);
+      needed.set(i.productId, { qty: round3((cur?.qty ?? 0) + Number(i.quantity)), name: i.productName ?? cur?.name ?? '' });
+    }
+    const repo = manager.getRepository(WarehouseStock);
+    for (const [productId, { qty, name }] of needed) {
+      const row = await repo.findOne({
+        where: { warehouseId: transfer.toWarehouseId, productId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const available = round3((Number(row?.quantity) || 0) - Math.max(0, Number(row?.reservedQuantity) || 0));
+      if (available + 1e-6 < qty) {
+        throw new BadRequestException(
+          `لا يمكن عكس التحويل لأن المتاح من «${name}» في المخزن المحوَّل إليه ${Math.max(0, available)} فقط والمطلوب إرجاعه ${qty}`,
+        );
+      }
+    }
   }
 
   private async lock(manager: EntityManager, id: string): Promise<StockTransfer> {

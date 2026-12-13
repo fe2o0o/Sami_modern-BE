@@ -226,10 +226,12 @@ export class InventoryAdjustmentPostingService {
         unitCost: item.unitCost,
       };
       if (item.adjustmentType === AdjustmentType.INCREASE) {
-        await this.stockService.issue([line], manager, {
-          ...this.opts(adjustment.adjustmentNumber, adjustment, actorId, dto.reversalDate),
-          allowNegative: true,
-        });
+        // The surplus leaves at the cost it came in at — the same value the
+        // reversal entry credits — not today's average (which would leave the
+        // warehouse value and the inventory account apart). Availability was
+        // checked above, so no negative balance is allowed here.
+        await this.stockService.issue([{ ...line, exactUnitCost: item.unitCost }], manager,
+          this.opts(adjustment.adjustmentNumber, adjustment, actorId, dto.reversalDate));
       } else {
         await this.stockService.receive([line], manager,
           this.opts(adjustment.adjustmentNumber, adjustment, actorId, dto.reversalDate));
