@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { applyBranchScope, BranchScope } from '../../common/utils/branch-scope.util';
 import { JournalEntryLine } from '../journal-entry/entities/journal-entry-line.entity';
+import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 import { ChartOfAccount } from '../chart-of-account/entities/chart-of-account.entity';
 import { AccountSubType, AccountType } from '../chart-of-account/enums/account.enum';
 import { Branch } from '../branch/entities/branch.entity';
@@ -222,6 +223,7 @@ export class ProfitLossReportService {
       .addSelect('COALESCE(SUM(l.credit), 0)', 'c')
       .where('je.isPosted = :posted', { posted: true })
       .andWhere('je.entryDate >= :from AND je.entryDate <= :to', { from, to })
+      .andWhere('je.sourceType <> :closing', { closing: JournalSourceType.FISCAL_YEAR_CLOSING })
       .groupBy('l.accountId')
       .addGroupBy('month')
       .addGroupBy('l.branchId');

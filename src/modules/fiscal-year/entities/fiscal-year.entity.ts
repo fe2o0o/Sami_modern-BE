@@ -34,6 +34,10 @@ export class FiscalYear extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   closedBy!: string | null;
 
+  /** The year-end closing entry (revenue & expenses → retained earnings) posted at close. */
+  @Column({ type: 'uuid', nullable: true })
+  closingJournalEntryId!: string | null;
+
   @Column({ type: 'text', nullable: true })
   notes!: string | null;
 

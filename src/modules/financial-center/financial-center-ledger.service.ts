@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { applyBranchScope, BranchScope } from '../../common/utils/branch-scope.util';
 import { JournalEntryLine } from '../journal-entry/entities/journal-entry-line.entity';
+import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 import { ChartOfAccount } from '../chart-of-account/entities/chart-of-account.entity';
 import { AccountSubType, AccountType } from '../chart-of-account/enums/account.enum';
 import { Branch } from '../branch/entities/branch.entity';
@@ -567,6 +568,8 @@ export class FinancialCenterLedgerService {
       .addSelect('COALESCE(SUM(l.credit), 0)', 'c')
       .where('je.isPosted = :posted', { posted: true })
       .andWhere('je.entryDate >= :from AND je.entryDate <= :to', { from, to })
+      // Period movement: the year-end closing entry is not part of any period's result.
+      .andWhere('je.sourceType <> :closing', { closing: JournalSourceType.FISCAL_YEAR_CLOSING })
       .groupBy('l.accountId');
     if (opts.bucket) {
       qb.addSelect(opts.bucket === 'month' ? `DATE_FORMAT(je.entryDate, '%Y-%m')` : `DATE_FORMAT(je.entryDate, '%Y-%m-%d')`, 'bucket').addGroupBy('bucket');

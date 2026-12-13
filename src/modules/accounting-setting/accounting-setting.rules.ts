@@ -197,6 +197,12 @@ export const SETTING_ACCOUNT_RULES: SettingAccountRule[] = [
       AccountSubType.RETAINED_EARNINGS,
     ],
   },
+  {
+    key: 'retainedEarningsAccountId',
+    label: 'حساب الأرباح المرحّلة (إقفال السنة المالية)',
+    accountType: AccountType.EQUITY,
+    subTypes: [AccountSubType.RETAINED_EARNINGS, AccountSubType.CAPITAL],
+  },
 ];
 
 export const SETTING_ACCOUNT_RULE_BY_KEY = new Map(
