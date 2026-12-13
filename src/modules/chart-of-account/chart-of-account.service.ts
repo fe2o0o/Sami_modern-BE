@@ -1,3 +1,5 @@
+import { CostCenter } from '../cost-center/entities/cost-center.entity';
+import { COST_CENTER_ACCOUNT_TYPES } from '../cost-center/cost-center.rules';
 import {
   BadRequestException,
   ConflictException,
@@ -159,6 +161,7 @@ export class ChartOfAccountService {
   ): Promise<ChartOfAccount> {
     await this.ensureCodeUnique(dto.accountCode);
     this.assertFlagsNotConflicting(dto.isHeader, dto.allowPosting);
+    if (dto.defaultCostCenterId) await this.assertDefaultCostCenter(dto.defaultCostCenterId, dto.accountType);
 
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(ChartOfAccount);
@@ -272,6 +275,9 @@ export class ChartOfAccountService {
       await this.ensureCodeUnique(dto.accountCode, id);
     }
     this.assertFlagsNotConflicting(dto.isHeader, dto.allowPosting);
+    if (dto.defaultCostCenterId && dto.defaultCostCenterId !== account.defaultCostCenterId) {
+      await this.assertDefaultCostCenter(dto.defaultCostCenterId, dto.accountType ?? account.accountType);
+    }
 
     return this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(ChartOfAccount);
@@ -465,6 +471,17 @@ export class ChartOfAccountService {
     if (existing && existing.id !== ignoreId) {
       throw new ConflictException('كود الحساب مستخدم بالفعل');
     }
+  }
+
+  /** A default cost center: an active leaf center, on a revenue / expense account. */
+  private async assertDefaultCostCenter(centerId: string, accountType: AccountType | undefined): Promise<void> {
+    if (accountType && !COST_CENTER_ACCOUNT_TYPES.has(accountType)) {
+      throw new BadRequestException('مركز التكلفة الافتراضي يُحدَّد لحسابات الإيرادات والمصروفات فقط');
+    }
+    const center = await this.dataSource.getRepository(CostCenter).findOne({ where: { id: centerId } });
+    if (!center) throw new BadRequestException('مركز التكلفة الافتراضي غير موجود');
+    if (center.isHeader) throw new BadRequestException(`«${center.name}» مركز رئيسي — اختر مركزاً فرعياً`);
+    if (!center.isActive) throw new BadRequestException(`مركز التكلفة «${center.name}» غير نشط`);
   }
 
   private assertFlagsNotConflicting(isHeader?: boolean, allowPosting?: boolean): void {

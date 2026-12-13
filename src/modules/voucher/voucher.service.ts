@@ -1,3 +1,4 @@
+import { applyCostCenters } from '../cost-center/cost-center.rules';
 import {
   BadRequestException,
   Injectable,
@@ -91,6 +92,7 @@ export class VoucherService {
       partyType: ref.partyType,
       partyId: ref.partyId,
       accountId: ref.accountId,
+      costCenterId: await this.resolveCostCenter(ref.partyType, ref.accountId, dto.costCenterId ?? null),
       partyName: ref.partyName,
       paymentMethod: dto.paymentMethod,
       treasuryId: dto.paymentMethod === VoucherPaymentMethod.TREASURY ? dto.treasuryId ?? null : null,
@@ -128,6 +130,13 @@ export class VoucherService {
       voucher.partyId = ref.partyId;
       voucher.accountId = ref.accountId;
       voucher.partyName = ref.partyName;
+    }
+    if (dto.costCenterId !== undefined || dto.partyType !== undefined || dto.accountId !== undefined) {
+      voucher.costCenterId = await this.resolveCostCenter(
+        voucher.partyType,
+        voucher.accountId,
+        dto.costCenterId !== undefined ? (dto.costCenterId ?? null) : voucher.costCenterId,
+      );
     }
     if (dto.voucherDate) voucher.voucherDate = dto.voucherDate;
     if (dto.amount !== undefined) voucher.amount = dto.amount;
@@ -338,6 +347,13 @@ export class VoucherService {
    * a postable GL account; a customer or supplier works on either voucher type
    * (receipt from a supplier / payment to a customer = refunds).
    */
+  /** Only an ACCOUNT voucher carries a center, and only on a revenue / expense account. */
+  private async resolveCostCenter(partyType: VoucherPartyType, accountId: string | null, costCenterId: string | null): Promise<string | null> {
+    if (partyType !== VoucherPartyType.ACCOUNT || !accountId) return null;
+    const [line] = await applyCostCenters([{ accountId, costCenterId }], this.voucherRepository.manager, { manual: true });
+    return line.costCenterId ?? null;
+  }
+
   private async resolvePartyRef(
     type: VoucherType,
     dto: { partyType?: VoucherPartyType | null; partyId?: string | null; accountId?: string | null },

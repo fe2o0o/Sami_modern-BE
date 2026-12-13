@@ -1,3 +1,5 @@
+import { applyCostCenters } from '../cost-center/cost-center.rules';
+import { CostCenter } from '../cost-center/entities/cost-center.entity';
 import {
   BadRequestException,
   ConflictException,
@@ -97,6 +99,8 @@ export interface DetailedLine {
   partyType: JournalPartyKind | null;
   partyId: string | null;
   partyName: string | null;
+  costCenterId: string | null;
+  costCenterName: string | null;
 }
 
 /** Full details view of a journal entry (header + enriched lines + links). */
@@ -174,7 +178,11 @@ export class JournalEntryService {
     input: CreateSystemJournalEntryInput,
     manager: EntityManager,
   ): Promise<JournalEntry> {
-    const lines = input.lines.filter((l) => (l.debit || 0) > 0 || (l.credit || 0) > 0);
+    const lines = await applyCostCenters(
+      input.lines.filter((l) => (l.debit || 0) > 0 || (l.credit || 0) > 0),
+      manager,
+      { manual: false },
+    );
     validateLineShapes(lines);
 
     const { fiscalYear } = await this.assertPostingContext(
@@ -396,10 +404,15 @@ export class JournalEntryService {
       throw new NotFoundException('لم يتم العثور على القيد المحاسبي');
     }
 
-    const [accountInfo, parties] = await Promise.all([
+    const centerIds = [...new Set(entry.lines.map((l) => l.costCenterId).filter((v): v is string => !!v))];
+    const [accountInfo, parties, centers] = await Promise.all([
       this.loadAccountInfo(entry.lines.map((l) => l.accountId)),
       this.subledger.describe(entry.lines, this.entryRepository.manager),
+      centerIds.length
+        ? this.entryRepository.manager.getRepository(CostCenter).find({ where: { id: In(centerIds) }, select: { id: true, code: true, name: true }, withDeleted: true })
+        : Promise.resolve([] as CostCenter[]),
     ]);
+    const centerName = new Map(centers.map((c) => [c.id, `${c.code} - ${c.name}`]));
 
     const [fiscalYear, period, branch, users, reversalEntry, reversalOfEntry] =
       await Promise.all([
@@ -456,6 +469,8 @@ export class JournalEntryService {
         treasuryId: l.treasuryId ?? null,
         bankAccountId: l.bankAccountId ?? null,
         ...parties[i],
+        costCenterId: l.costCenterId ?? null,
+        costCenterName: l.costCenterId ? (centerName.get(l.costCenterId) ?? null) : null,
       })),
       createdAt: entry.createdAt,
       createdByName: users.get(entry.createdBy ?? '') ?? null,
@@ -482,7 +497,7 @@ export class JournalEntryService {
     branchScope: BranchScope = null,
   ): Promise<JournalEntry> {
     await this.assertPeriodBelongsToYear(dto.fiscalYearId, dto.accountingPeriodId);
-    const lines = this.toLineInputs(dto.lines);
+    const lines = await applyCostCenters(this.toLineInputs(dto.lines), this.entryRepository.manager, { manual: true });
     // Party ↔ account consistency only; a draft may still lack the party itself.
     await this.subledger.validate(lines, this.entryRepository.manager, { requireParty: false });
     const { totalDebit, totalCredit } = computeTotals(lines);
@@ -533,7 +548,7 @@ export class JournalEntryService {
     return this.dataSource.transaction(async (manager) => {
       if (dto.lines) {
         await manager.delete(JournalEntryLine, { journalEntryId: id });
-        const lines = this.toLineInputs(dto.lines);
+        const lines = await applyCostCenters(this.toLineInputs(dto.lines), manager, { manual: true });
         await this.subledger.validate(lines, manager, { requireParty: false });
         const totals = computeTotals(lines);
         entry.totalDebit = totals.totalDebit;
@@ -575,7 +590,7 @@ export class JournalEntryService {
         throw new BadRequestException('لا يمكن ترحيل قيد غير مسودة');
       }
 
-      const lines = this.toLineInputs(entry.lines);
+      const lines = await applyCostCenters(this.toLineInputs(entry.lines), manager, { manual: true });
       if (lines.length < 2) {
         throw new BadRequestException('يجب أن يحتوي القيد على بندين على الأقل');
       }
@@ -607,6 +622,10 @@ export class JournalEntryService {
       entry.postedBy = actorId ?? null;
       entry.updatedBy = actorId ?? null;
 
+      // A center filled from the account's default since the draft was saved.
+      entry.lines.forEach((l, i) => {
+        l.costCenterId = lines[i].costCenterId ?? null;
+      });
       const saved = await manager.getRepository(JournalEntry).save(entry);
       // Mirror party / cash lines into their subledgers (customer statement, cashbox…).
       await this.subledger.record(saved, lines, manager, { reversal: false, actorId });
@@ -788,6 +807,7 @@ export class JournalEntryService {
     entity.bankAccountId = line.bankAccountId ?? null;
     entity.warehouseId = line.warehouseId ?? null;
     entity.productId = line.productId ?? null;
+    entity.costCenterId = line.costCenterId ?? null;
     return entity;
   }
 
@@ -807,6 +827,7 @@ export class JournalEntryService {
       bankAccountId: l.bankAccountId ?? null,
       warehouseId: l.warehouseId ?? null,
       productId: l.productId ?? null,
+      costCenterId: l.costCenterId ?? null,
     }));
   }
 

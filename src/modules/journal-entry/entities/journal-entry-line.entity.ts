@@ -88,4 +88,9 @@ export class JournalEntryLine extends BaseEntity {
 
   @Column({ type: 'uuid', nullable: true })
   productId!: string | null;
+
+  /** Cost center (who spent / earned it) — a tag only; see cost-center.rules.ts. */
+  @Index('IDX_journal_entry_lines_cost_center')
+  @Column({ type: 'uuid', nullable: true })
+  costCenterId!: string | null;
 }

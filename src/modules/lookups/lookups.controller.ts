@@ -114,6 +114,12 @@ export class LookupsController {
     return this.lookupsService.employees(branchId);
   }
 
+  @Get('cost-centers')
+  @ApiOperation({ summary: 'مراكز التكلفة الفرعية النشطة (لسطور القيود والسندات)' })
+  costCenters() {
+    return this.lookupsService.costCenters();
+  }
+
   @Get('departments')
   @ApiOperation({ summary: 'قائمة الأقسام' })
   departments() {

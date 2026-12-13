@@ -64,4 +64,10 @@ export class JournalEntryLineDto {
   @IsOptional()
   @IsUUID()
   productId?: string | null;
+
+  /** Revenue / expense lines only; empty = the account's default center. */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4', { message: 'مركز التكلفة غير صحيح' })
+  costCenterId?: string | null;
 }

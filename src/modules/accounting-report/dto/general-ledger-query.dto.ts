@@ -40,6 +40,11 @@ export class GeneralLedgerQueryDto {
    *  forbidNonWhitelisted never sees it. */
   declare branchScope?: string[] | null;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  costCenterId?: string;
+
   @ApiPropertyOptional({ format: 'date' })
   @IsOptional()
   @IsDateString()

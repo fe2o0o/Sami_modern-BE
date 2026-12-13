@@ -284,6 +284,7 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
         actions: [A.VIEW, A.CREATE, A.EDIT, A.POST],
       },
       { module: 'chart_of_accounts', labelAr: 'شجرة الحسابات', actions: CRUD },
+      { module: 'cost_centers', labelAr: 'مراكز التكلفة', actions: CRUD },
       {
         module: 'accounting_settings',
         labelAr: 'إعدادات المحاسبة',

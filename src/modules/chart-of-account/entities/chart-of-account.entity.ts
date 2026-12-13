@@ -59,6 +59,10 @@ export class ChartOfAccount extends BaseEntity {
   @Column({ type: 'text', nullable: true })
   description!: string | null;
 
+  /** Revenue / expense account: cost center its journal lines get when none is chosen. */
+  @Column({ type: 'uuid', nullable: true })
+  defaultCostCenterId!: string | null;
+
   // =========================
   // HIERARCHY
   // =========================

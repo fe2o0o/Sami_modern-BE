@@ -1,0 +1,300 @@
+import { INestApplicationContext } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { DataSource } from 'typeorm';
+import { AppModule } from '../src/app.module';
+import { CostCenterService } from '../src/modules/cost-center/cost-center.service';
+import { CostCenterType } from '../src/modules/cost-center/enums/cost-center.enum';
+import { JournalEntryService } from '../src/modules/journal-entry/journal-entry.service';
+import { VoucherService } from '../src/modules/voucher/voucher.service';
+import { VoucherPostingService } from '../src/modules/voucher/voucher-posting.service';
+import { GeneralLedgerService } from '../src/modules/accounting-report/general-ledger.service';
+import { GeneralLedgerQueryDto } from '../src/modules/accounting-report/dto/general-ledger-query.dto';
+import { businessToday } from '../src/common/utils/business-date.util';
+
+/**
+ * WRITES to the database in .env (run on a dev copy only):
+ *   COST_CENTERS_DB_TEST=1 npx jest --config ./test/jest-e2e.json cost-centers
+ * Cost centers phase 1: tree rules, manual journal lines (only revenue/expense,
+ * leaf + active centers), the account's default center, reversal keeps the
+ * center, an «account» voucher carries its center, the general ledger filters by
+ * center. Uses fixed E2E codes (re-runnable); every posted entry is reversed.
+ */
+const enabled = process.env.COST_CENTERS_DB_TEST === '1';
+
+(enabled ? describe : describe.skip)('cost centers ↔ database (writes)', () => {
+  let app: INestApplicationContext;
+  let ds: DataSource;
+  const today = businessToday();
+  let ctx: {
+    adminId: string;
+    period: { id: string; fiscal_year_id: string };
+    expense: string;
+    revenue: string;
+    cash: string;
+    treasuryId: string;
+    branchId: string;
+  };
+
+  beforeAll(async () => {
+    app = await NestFactory.createApplicationContext(AppModule, {
+      logger: false,
+    });
+    ds = app.get(DataSource);
+    const one = async <T>(sql: string, params: unknown[] = []): Promise<T> =>
+      (await ds.query<T[]>(sql, params))[0];
+    const admin = await one<{ id: string }>(
+      "SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = 'ADMIN' AND u.deleted_at IS NULL LIMIT 1",
+    );
+    const period = await one<{ id: string; fiscal_year_id: string }>(
+      'SELECT p.id, p.fiscal_year_id FROM accounting_periods p JOIN fiscal_years y ON y.id = p.fiscal_year_id WHERE p.start_date <= ? AND p.end_date >= ? AND p.is_closed = 0 AND y.is_closed = 0 LIMIT 1',
+      [today, today],
+    );
+    const acc = (type: string) =>
+      one<{ id: string }>(
+        'SELECT id FROM chart_of_accounts WHERE account_type = ? AND allow_posting = 1 AND is_active = 1 AND requires_employee = 0 AND deleted_at IS NULL ORDER BY account_code LIMIT 1',
+        [type],
+      );
+    const treasury = await one<{
+      id: string;
+      account_id: string;
+      branch_id: string;
+    }>(
+      'SELECT id, account_id, branch_id FROM treasuries WHERE is_active = 1 AND deleted_at IS NULL AND branch_id IS NOT NULL LIMIT 1',
+    );
+    const [expense, revenue] = await Promise.all([
+      acc('expense'),
+      acc('revenue'),
+    ]);
+    expect(admin && period && expense && revenue && treasury).toBeTruthy();
+    ctx = {
+      adminId: admin.id,
+      period,
+      expense: expense.id,
+      revenue: revenue.id,
+      cash: treasury.account_id,
+      treasuryId: treasury.id,
+      branchId: treasury.branch_id,
+    };
+  }, 120000);
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  /** Find-or-create a center by code (codes are fixed so the test re-runs). */
+  const center = async (
+    code: string,
+    name: string,
+    parentId: string | null = null,
+  ) => {
+    const svc = app.get(CostCenterService);
+    const [row] = await ds.query<{ id: string }[]>(
+      'SELECT id FROM cost_centers WHERE code = ? AND deleted_at IS NULL',
+      [code],
+    );
+    if (row) return svc.update(row.id, { isActive: true }, ctx.adminId);
+    return svc.create(
+      { code, name, parentId, type: CostCenterType.PRODUCTION },
+      ctx.adminId,
+    );
+  };
+  const lineCenters = async (entryId: string) =>
+    await ds.query<{ account_id: string; cost_center_id: string | null }[]>(
+      'SELECT account_id, cost_center_id FROM journal_entry_lines WHERE journal_entry_id = ? ORDER BY line_number',
+      [entryId],
+    );
+  const manualDraft = (lines: Record<string, unknown>[]) =>
+    app.get(JournalEntryService).createManual(
+      {
+        entryDate: today,
+        fiscalYearId: ctx.period.fiscal_year_id,
+        accountingPeriodId: ctx.period.id,
+        branchId: ctx.branchId,
+        description: 'e2e cost center',
+        lines,
+      } as never,
+      ctx.adminId,
+    );
+  const reverse = (id: string) =>
+    app.get(JournalEntryService).reverse(
+      id,
+      {
+        reason: 'e2e',
+        reversalDate: today,
+        accountingPeriodId: ctx.period.id,
+      },
+      ctx.adminId,
+    );
+
+  it('tree: a parent becomes a header; headers / inactive centers are refused on lines', async () => {
+    const header = await center('E2E-CC', 'E2E إنتاج');
+    const leaf = await center('E2E-CC-1', 'E2E ورشة', header.id);
+    const [h] = await ds.query<{ is_header: number | string }[]>(
+      'SELECT is_header FROM cost_centers WHERE id = ?',
+      [header.id],
+    );
+    expect(Number(h.is_header)).toBe(1);
+    expect(leaf.level).toBe(2);
+    const options = await app.get(CostCenterService).postingCenters();
+    expect(options.some((o) => o.id === leaf.id)).toBe(true);
+    expect(options.some((o) => o.id === header.id)).toBe(false);
+
+    const exp = (costCenterId: string) => [
+      { accountId: ctx.expense, debit: 10, credit: 0, costCenterId },
+      { accountId: ctx.cash, debit: 0, credit: 10, treasuryId: ctx.treasuryId },
+    ];
+    await expect(manualDraft(exp(header.id))).rejects.toThrow(/مركز رئيسي/);
+    await app.get(CostCenterService).toggleActive(leaf.id, ctx.adminId);
+    await expect(manualDraft(exp(leaf.id))).rejects.toThrow(/غير نشط/);
+    await app.get(CostCenterService).toggleActive(leaf.id, ctx.adminId);
+    // A center only on revenue / expense lines in a manual entry.
+    await expect(
+      manualDraft([
+        { accountId: ctx.expense, debit: 10, credit: 0 },
+        {
+          accountId: ctx.cash,
+          debit: 0,
+          credit: 10,
+          treasuryId: ctx.treasuryId,
+          costCenterId: leaf.id,
+        },
+      ]),
+    ).rejects.toThrow(/الإيرادات والمصروفات فقط/);
+  }, 60000);
+
+  it('manual entry: chosen center and the account default are kept on post and reversal', async () => {
+    const leaf = await center('E2E-CC-1', 'E2E ورشة');
+    const leaf2 = await center(
+      'E2E-CC-2',
+      'E2E معرض',
+      (await center('E2E-CC', 'E2E إنتاج')).id,
+    );
+    const journals = app.get(JournalEntryService);
+    const [before] = await ds.query<{ d: string | null }[]>(
+      'SELECT default_cost_center_id AS d FROM chart_of_accounts WHERE id = ?',
+      [ctx.revenue],
+    );
+    await ds.query(
+      'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
+      [leaf2.id, ctx.revenue],
+    );
+    try {
+      const draft = await manualDraft([
+        { accountId: ctx.expense, debit: 30, credit: 0, costCenterId: leaf.id },
+        {
+          accountId: ctx.cash,
+          debit: 0,
+          credit: 30,
+          treasuryId: ctx.treasuryId,
+        },
+        {
+          accountId: ctx.cash,
+          debit: 20,
+          credit: 0,
+          treasuryId: ctx.treasuryId,
+        },
+        { accountId: ctx.revenue, debit: 0, credit: 20 },
+      ]);
+      // Default filled at save; the cash lines stay untagged.
+      expect(
+        (await lineCenters(draft.id)).map((l) => l.cost_center_id),
+      ).toEqual([leaf.id, null, null, leaf2.id]);
+
+      const posted = await journals.post(draft.id, ctx.adminId);
+      expect(posted.status).toBe('posted');
+      const detail = await journals.findOneDetailed(draft.id);
+      expect(detail.lines[0].costCenterName).toBe('E2E-CC-1 - E2E ورشة');
+
+      const reversed = await reverse(draft.id);
+      const [rev] = await ds.query<{ id: string }[]>(
+        'SELECT reversal_journal_entry_id AS id FROM journal_entries WHERE id = ?',
+        [reversed.id],
+      );
+      expect((await lineCenters(rev.id)).map((l) => l.cost_center_id)).toEqual([
+        leaf.id,
+        null,
+        null,
+        leaf2.id,
+      ]);
+
+      // General ledger by center: the expense line and its reversal net to zero.
+      const q = Object.assign(new GeneralLedgerQueryDto(), {
+        fiscalYearId: ctx.period.fiscal_year_id,
+        accountId: ctx.expense,
+        costCenterId: leaf.id,
+        fromDate: today,
+        toDate: today,
+        page: 1,
+        perPage: 500,
+      });
+      const gl = await app.get(GeneralLedgerService).generate(q);
+      const mine = gl.movements.filter(
+        (m) => m.journalEntryId === draft.id || m.journalEntryId === rev.id,
+      );
+      expect(mine).toHaveLength(2);
+      expect(gl.movements.every((m) => m.costCenterId === leaf.id)).toBe(true);
+      expect(mine[0].costCenterName).toBe('E2E-CC-1 - E2E ورشة');
+    } finally {
+      await ds.query(
+        'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
+        [before?.d ?? null, ctx.revenue],
+      );
+    }
+  }, 60000);
+
+  it('account voucher: the center goes on the revenue line; refused on a non P&L account; delete blocked once used', async () => {
+    const leaf = await center('E2E-CC-1', 'E2E ورشة');
+    const vouchers = app.get(VoucherService);
+    const base = {
+      type: 'receipt',
+      voucherDate: today,
+      partyType: 'account',
+      paymentMethod: 'treasury',
+      treasuryId: ctx.treasuryId,
+      amount: 15,
+      fiscalYearId: ctx.period.fiscal_year_id,
+      accountingPeriodId: ctx.period.id,
+      branchId: ctx.branchId,
+      notes: 'e2e cost center',
+    };
+    await expect(
+      vouchers.create(
+        { ...base, accountId: ctx.cash, costCenterId: leaf.id } as never,
+        ctx.adminId,
+      ),
+    ).rejects.toThrow(/الإيرادات والمصروفات فقط/);
+    const draft = await vouchers.create(
+      { ...base, accountId: ctx.revenue, costCenterId: leaf.id } as never,
+      ctx.adminId,
+    );
+    expect(draft.costCenterId).toBe(leaf.id);
+    const posted = await app
+      .get(VoucherPostingService)
+      .post(draft.id, ctx.adminId);
+    const lines = await lineCenters(posted.journalEntryId!);
+    expect(
+      lines.find((l) => l.account_id === ctx.revenue)?.cost_center_id,
+    ).toBe(leaf.id);
+    expect(
+      lines.find((l) => l.account_id === ctx.cash)?.cost_center_id,
+    ).toBeNull();
+    await app.get(VoucherPostingService).reverse(
+      draft.id,
+      {
+        reason: 'e2e',
+        reversalDate: today,
+        accountingPeriodId: ctx.period.id,
+      },
+      ctx.adminId,
+    );
+
+    await expect(
+      app.get(CostCenterService).remove(leaf.id, ctx.adminId),
+    ).rejects.toThrow(/عليه قيود/);
+    const tree = await app.get(CostCenterService).tree();
+    const node = tree
+      .flatMap((n) => [n, ...n.children])
+      .find((n) => n.id === leaf.id);
+    expect(node?.lineCount).toBeGreaterThan(0);
+  }, 60000);
+});

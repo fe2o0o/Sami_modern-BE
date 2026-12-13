@@ -23,6 +23,7 @@ import { BankAccountModule } from './modules/bank-account/bank-account.module';
 import { FiscalYearModule } from './modules/fiscal-year/fiscal-year.module';
 import { AccountingPeriodModule } from './modules/accounting-period/accounting-period.module';
 import { ChartOfAccountModule } from './modules/chart-of-account/chart-of-account.module';
+import { CostCenterModule } from './modules/cost-center/cost-center.module';
 import { AccountingSettingModule } from './modules/accounting-setting/accounting-setting.module';
 import { JournalEntryModule } from './modules/journal-entry/journal-entry.module';
 import { AccountingReportModule } from './modules/accounting-report/accounting-report.module';
@@ -84,6 +85,7 @@ import { NotificationModule } from './modules/notification/notification.module';
     FiscalYearModule,
     AccountingPeriodModule,
     ChartOfAccountModule,
+    CostCenterModule,
     AccountingSettingModule,
     JournalEntryModule,
     AccountingReportModule,
