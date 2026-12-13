@@ -99,7 +99,7 @@ describe('PurchaseDashboardService', () => {
     const routes: Route[] = [
       [/SELECT pi\.supplier_id id, COUNT\(\*\) n/, (_s, p) => (current(p) ? [{ id: 'S1', n: '2', net: '1000', cash: '570' }] : [{ id: 'S1', n: '1', net: '400', cash: '0' }])],
       [/SELECT pr\.supplier_id id, COUNT\(\*\) n/, (_s, p) => (current(p) ? [{ id: 'S1', n: '1', net: '100', cash: '114' }] : [])],
-      [/IS NULL AND \(t\.type = 'payment'[\s\S]*GROUP BY t\.supplier_id/, (_s, p) => (current(p) ? [{ id: 'S1', amt: '300' }] : [])],
+      [/IS NULL AND \(t\.type IN \('payment','receipt'\)[\s\S]*GROUP BY t\.supplier_id/, (_s, p) => (current(p) ? [{ id: 'S1', amt: '300' }] : [])],
       [/SUM\(t\.credit - t\.debit\) bal[\s\S]*GROUP BY t\.supplier_id/, () => [{ id: 'S1', bal: '700' }, { id: 'S3', bal: '250' }]],
       [/MAX\(pi\.invoice_date\)/, () => [{ id: 'S1', last: '2026-12-20' }]],
       [/FROM suppliers WHERE deleted_at IS NULL AND is_active = 1/, () => [{ n: '5' }]],
