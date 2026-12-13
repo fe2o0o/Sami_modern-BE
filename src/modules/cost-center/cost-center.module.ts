@@ -8,16 +8,37 @@ import { CostCenterReportService } from './cost-center-report.service';
 import { CostCenterReportController } from './cost-center-report.controller';
 import { FiscalYear } from '../fiscal-year/entities/fiscal-year.entity';
 import { AccountingPeriod } from '../accounting-period/entities/accounting-period.entity';
+import { JournalEntryModule } from '../journal-entry/journal-entry.module';
+import {
+  CostAllocationRule,
+  CostAllocationRuleTarget,
+} from './entities/cost-allocation-rule.entity';
+import { CostAllocationRun } from './entities/cost-allocation-run.entity';
+import { CostAllocationService } from './cost-allocation.service';
+import { CostAllocationController } from './cost-allocation.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([CostCenter, FiscalYear, AccountingPeriod]),
+    TypeOrmModule.forFeature([
+      CostCenter,
+      FiscalYear,
+      AccountingPeriod,
+      CostAllocationRule,
+      CostAllocationRuleTarget,
+      CostAllocationRun,
+    ]),
+    JournalEntryModule,
   ],
-  controllers: [CostCenterReportController, CostCenterController],
+  controllers: [
+    CostCenterReportController,
+    CostAllocationController,
+    CostCenterController,
+  ],
   providers: [
     CostCenterService,
     CostCenterMappingService,
     CostCenterReportService,
+    CostAllocationService,
   ],
   exports: [CostCenterService, TypeOrmModule],
 })

@@ -271,7 +271,8 @@ export class CostCenterReportService {
   /**
    * Production centers by month: direct stage wages loaded, overhead actually
    * spent (expense debits) vs absorbed into production (expense credits — the
-   * internal fee), and the under / over absorption.
+   * internal fee), and the under / over absorption. Shared expenses allocated in
+   * or out («توزيع») count in the actual overhead, never as absorption.
    */
   async production(
     query: FinancialStatementQueryDto,
@@ -290,13 +291,19 @@ export class CostCenterReportService {
       { centerId: string; m: string; d: string; c: string }[]
     >(
       `SELECT l.cost_center_id AS centerId, DATE_FORMAT(je.entry_date, '%Y-%m') AS m,
-              COALESCE(SUM(l.debit), 0) AS d, COALESCE(SUM(l.credit), 0) AS c
+              COALESCE(SUM(CASE WHEN je.source_type = ? THEN l.debit - l.credit ELSE l.debit END), 0) AS d,
+              COALESCE(SUM(CASE WHEN je.source_type = ? THEN 0 ELSE l.credit END), 0) AS c
          FROM journal_entry_lines l
          JOIN journal_entries je ON je.id = l.journal_entry_id
          JOIN chart_of_accounts a ON a.id = l.account_id
         WHERE ${w.where} AND a.account_type = 'expense' AND l.cost_center_id IN (${inCenters})
         GROUP BY l.cost_center_id, DATE_FORMAT(je.entry_date, '%Y-%m')`,
-      [...w.params, ...leafIds],
+      [
+        JournalSourceType.COST_ALLOCATION,
+        JournalSourceType.COST_ALLOCATION,
+        ...w.params,
+        ...leafIds,
+      ],
     );
 
     // Stage-wage entries (and their reversals): the debit loaded onto the product, by its center.

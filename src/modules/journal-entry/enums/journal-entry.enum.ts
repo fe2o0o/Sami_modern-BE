@@ -41,6 +41,8 @@ export enum JournalSourceType {
   MANUFACTURING_WAGE_PAYMENT = 'manufacturing_wage_payment',
   /** Year-end closing entry (and its reversal on reopen) — kept out of period P&L reports. */
   FISCAL_YEAR_CLOSING = 'fiscal_year_closing',
+  /** Monthly allocation of shared expenses between cost centers (same accounts). */
+  COST_ALLOCATION = 'cost_allocation',
 }
 
 export const JOURNAL_ENTRY_STATUS_LABELS: Record<JournalEntryStatus, string> = {
@@ -69,6 +71,7 @@ export const JOURNAL_SOURCE_TYPE_LABELS: Record<JournalSourceType, string> = {
   [JournalSourceType.EMPLOYEE_CUSTODY]: 'عهدة موظف',
   [JournalSourceType.MANUFACTURING_WAGE_PAYMENT]: 'صرف أجور تصنيع',
   [JournalSourceType.FISCAL_YEAR_CLOSING]: 'قيد إقفال السنة المالية',
+  [JournalSourceType.COST_ALLOCATION]: 'توزيع مراكز التكلفة',
 };
 
 /**

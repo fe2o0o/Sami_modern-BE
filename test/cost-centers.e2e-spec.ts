@@ -15,6 +15,7 @@ import { CostCenterReportService } from '../src/modules/cost-center/cost-center-
 import { FinancialStatementsService } from '../src/modules/accounting-report/financial-statements.service';
 import { JournalSourceType } from '../src/modules/journal-entry/enums/journal-entry.enum';
 import { buildReversalLines } from '../src/modules/journal-entry/journal-entry.rules';
+import { CostAllocationService } from '../src/modules/cost-center/cost-allocation.service';
 
 /**
  * WRITES to the database in .env (run on a dev copy only):
@@ -566,4 +567,149 @@ const enabled = process.env.COST_CENTERS_DB_TEST === '1';
       );
     }
   }, 120000);
+  it("phase 4: allocation keys move a source center's expenses to targets on the same account; P&L unchanged; one run per period; reversible", async () => {
+    const svc = app.get(CostAllocationService);
+    const reports = app.get(CostCenterReportService);
+    const journals = app.get(JournalEntryService);
+    const header = await center('E2E-CC', 'E2E إنتاج');
+    const source = await center('E2E-CC-5', 'E2E خدمات مساندة');
+    const showroom = await center('E2E-CC-2', 'E2E معرض');
+    const admin = await center('E2E-CC-3', 'E2E إدارة');
+    const [period] = await ds.query<{ end: string; name: string }[]>(
+      "SELECT DATE_FORMAT(end_date, '%Y-%m-%d') AS end, name FROM accounting_periods WHERE id = ?",
+      [ctx.period.id],
+    );
+    const q = {
+      fiscalYearId: ctx.period.fiscal_year_id,
+      fromDate: today,
+      toDate: period.end,
+    };
+    const amountOf = (
+      r: Awaited<ReturnType<typeof reports.income>>,
+      key: string,
+    ) => r.rows.find((x) => x.accountId === ctx.expense)?.amounts[key] ?? 0;
+
+    // A run already posted on this dev period (an earlier, interrupted run) is undone first.
+    for (const run of (await svc.listRuns()).filter(
+      (r) => r.periodId === ctx.period.id && r.status === 'posted',
+    ))
+      await svc.reverse(run.id, 'e2e cleanup', ctx.adminId);
+
+    const base = {
+      name: 'E2E توزيع',
+      sourceCostCenterId: source.id,
+      accountId: ctx.expense,
+    };
+    await expect(
+      svc.createRule(
+        { ...base, targets: [{ costCenterId: showroom.id, percent: 50 }] },
+        ctx.adminId,
+      ),
+    ).rejects.toThrow(/100%/);
+    await expect(
+      svc.createRule(
+        {
+          ...base,
+          targets: [
+            { costCenterId: source.id, percent: 50 },
+            { costCenterId: showroom.id, percent: 50 },
+          ],
+        },
+        ctx.adminId,
+      ),
+    ).rejects.toThrow(/المصدر/);
+    await expect(
+      svc.createRule(
+        { ...base, targets: [{ costCenterId: header.id, percent: 100 }] },
+        ctx.adminId,
+      ),
+    ).rejects.toThrow(/مركز رئيسي/);
+
+    const rule = await svc.createRule(
+      {
+        ...base,
+        targets: [
+          { costCenterId: showroom.id, percent: 60 },
+          { costCenterId: admin.id, percent: 40 },
+        ],
+      },
+      ctx.adminId,
+    );
+    const posted: string[] = [];
+    let runId: string | null = null;
+    try {
+      const draft = await manualDraft([
+        {
+          accountId: ctx.expense,
+          debit: 100.01,
+          credit: 0,
+          costCenterId: source.id,
+        },
+        {
+          accountId: ctx.cash,
+          debit: 0,
+          credit: 100.01,
+          treasuryId: ctx.treasuryId,
+        },
+      ]);
+      posted.push((await journals.post(draft.id, ctx.adminId)).id);
+
+      const preview = await svc.preview(ctx.period.id);
+      const mine = preview.rules.find((r) => r.ruleId === rule.id);
+      expect(mine?.total).toBeGreaterThanOrEqual(100.01 - 0.001);
+      expect(preview.postedRun).toBeNull();
+
+      const before = await reports.income(q, null);
+      const statementBefore = await app
+        .get(FinancialStatementsService)
+        .incomeStatement(q, null);
+      const run = await svc.post(ctx.period.id, 'e2e', ctx.adminId);
+      runId = run.id;
+      const after = await reports.income(q, null);
+      const statementAfter = await app
+        .get(FinancialStatementsService)
+        .incomeStatement(q, null);
+      // Same accounts → the income statement does not move.
+      expect(statementAfter.netProfit).toBeCloseTo(
+        statementBefore.netProfit,
+        2,
+      );
+      const moved = amountOf(before, source.id);
+      expect(moved).toBeGreaterThanOrEqual(100.01 - 0.001);
+      expect(amountOf(after, source.id)).toBeCloseTo(0, 2);
+      const toShowroom =
+        amountOf(after, showroom.id) - amountOf(before, showroom.id);
+      const toAdmin = amountOf(after, admin.id) - amountOf(before, admin.id);
+      expect(toShowroom + toAdmin).toBeCloseTo(moved, 2);
+      expect(toAdmin).toBeCloseTo(Math.round(moved * 0.4 * 100) / 100, 2);
+
+      const [je] = await ds.query<
+        { source_type: string; total_debit: string }[]
+      >('SELECT source_type, total_debit FROM journal_entries WHERE id = ?', [
+        run.journalEntryId,
+      ]);
+      expect(je.source_type).toBe(JournalSourceType.COST_ALLOCATION);
+
+      await expect(svc.post(ctx.period.id, null, ctx.adminId)).rejects.toThrow(
+        /تم توزيع/,
+      );
+      expect((await svc.preview(ctx.period.id)).postedRun?.id).toBe(run.id);
+
+      await svc.reverse(run.id, 'e2e', ctx.adminId);
+      runId = null;
+      const back = await reports.income(q, null);
+      expect(amountOf(back, source.id)).toBeCloseTo(moved, 2);
+      expect(amountOf(back, showroom.id)).toBeCloseTo(
+        amountOf(before, showroom.id),
+        2,
+      );
+      await expect(svc.reverse(run.id, 'e2e', ctx.adminId)).rejects.toThrow(
+        /معكوس/,
+      );
+    } finally {
+      if (runId) await svc.reverse(runId, 'e2e', ctx.adminId);
+      for (const id of posted) await reverse(id);
+      await svc.removeRule(rule.id, ctx.adminId);
+    }
+  }, 180000);
 });

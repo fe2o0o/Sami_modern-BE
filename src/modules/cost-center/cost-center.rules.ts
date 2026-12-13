@@ -27,6 +27,11 @@ export interface CostCenterContext {
   sourceType?: string | null;
   sourceId?: string | null;
   branchId?: string | null;
+  /**
+   * false = never refuse a line left without a center, even with «إلزام مركز
+   * التكلفة» on (the legacy tagging script only fills what it can).
+   */
+  enforceRequired?: boolean;
 }
 
 const SALES_SOURCES: ReadonlySet<string> = new Set([
@@ -244,7 +249,7 @@ export async function applyCostCenters<T extends CostCenterLine>(
   });
 
   const missing = result.findIndex((l) => pnl(l) && !l.costCenterId);
-  if (missing >= 0) {
+  if (missing >= 0 && ctx.enforceRequired !== false) {
     const s = await rawOne<{ r: number | string }>(
       manager,
       'SELECT require_cost_center AS r FROM accounting_settings LIMIT 1',

@@ -286,6 +286,11 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
       { module: 'chart_of_accounts', labelAr: 'شجرة الحسابات', actions: CRUD },
       { module: 'cost_centers', labelAr: 'مراكز التكلفة', actions: CRUD },
       {
+        module: 'cost_allocation',
+        labelAr: 'توزيع المصاريف على مراكز التكلفة',
+        actions: DOC,
+      },
+      {
         module: 'accounting_settings',
         labelAr: 'إعدادات المحاسبة',
         actions: [A.VIEW, A.EDIT],
