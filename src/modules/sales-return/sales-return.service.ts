@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import {
   BadRequestException,
   Injectable,
@@ -536,6 +537,10 @@ export class SalesReturnService {
     excludeReturnId?: string,
   ): Promise<SalesReturnItem[]> {
     const itemById = new Map(invoice.items.map((i): [string, SalesInvoiceItem] => [i.id, i]));
+    await assertWholeQuantities(
+      this.dataSource.manager,
+      dtos.map((d) => ({ ...itemById.get(d.salesInvoiceItemId), quantity: d.quantity })),
+    );
     const alreadyReturned = await this.returnedQtyByItem(invoice.items.map((i) => i.id), excludeReturnId);
     const delivered = await this.deliveredInfo(invoice);
     const ships = await this.shipsViaDeliveryByItem(invoice.items);

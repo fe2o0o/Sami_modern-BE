@@ -18,6 +18,7 @@ const IMPORT_COLUMNS: ImportColumn[] = [
   { field: 'nameEn', header: 'الاسم بالإنجليزية', example: 'Piece' },
   { field: 'symbol', header: 'الرمز', example: 'pcs' },
   { field: 'isActive', header: 'نشط', type: 'boolean', example: 'نعم', note: 'نعم/لا (افتراضي: نعم)' },
+  { field: 'allowDecimals', header: 'يقبل الكسور', type: 'boolean', example: 'لا', note: 'نعم/لا (افتراضي: نعم) — «لا» للوحدات المعدودة مثل القطعة' },
 ];
 
 @Injectable()
@@ -72,6 +73,7 @@ export class UnitService extends BaseCrudService<Unit> {
           nameEn: optStr(v.nameEn),
           symbol: optStr(v.symbol),
           isActive: bool(v.isActive, true),
+          allowDecimals: bool(v.allowDecimals, true),
         }),
       );
     });

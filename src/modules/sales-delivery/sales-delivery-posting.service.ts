@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import {
   BadRequestException,
   ConflictException,
@@ -290,6 +291,7 @@ export class SalesDeliveryPostingService {
       const qty = round3(quantity ?? remaining);
       if (qty <= 0) throw new BadRequestException('لا توجد كمية متبقية للتسليم');
       if (qty - remaining > 1e-6) throw new BadRequestException(`الكمية تتجاوز المتبقي (${remaining})`);
+      await assertWholeQuantities(manager, [{ productId: item.productId, unitId: item.unitId, quantity: qty, productName: item.productName }]);
 
       const { fiscalYear, period } = await this.resolvePostingContext(actualDate, manager);
       const settings = await manager.getRepository(AccountingSetting).findOne({ where: {} });

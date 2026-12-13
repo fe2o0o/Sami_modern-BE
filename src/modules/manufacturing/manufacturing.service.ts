@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import { ManufacturingStageService } from './manufacturing-stage.service';
 import { ManufacturingProductionService } from './manufacturing-production.service';
 import {
@@ -146,6 +147,7 @@ export class ManufacturingService {
   ): Promise<ManufacturingOrder> {
     const product = await this.productRepository.findOne({ where: { id: dto.productId } });
     if (!product) throw new NotFoundException('المنتج غير موجود');
+    await assertWholeQuantities(this.dataSource.manager, [{ productId: product.id, quantity: dto.quantity, productName: product.name }]);
     const customer = dto.customerId
       ? await this.customerRepository.findOne({ where: { id: dto.customerId } })
       : null;
@@ -218,6 +220,11 @@ export class ManufacturingService {
       if (!product) throw new NotFoundException('المنتج غير موجود');
       order.productId = dto.productId;
       order.productName = product.name;
+    }
+    if (dto.quantity !== undefined || dto.productId) {
+      await assertWholeQuantities(this.dataSource.manager, [
+        { productId: order.productId, quantity: dto.quantity ?? order.quantity, productName: order.productName },
+      ]);
     }
     if (dto.customerId !== undefined) {
       order.customerId = dto.customerId ?? null;

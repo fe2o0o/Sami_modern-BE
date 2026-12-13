@@ -88,4 +88,6 @@ export const stockAudit: Record<string, string> = {
   'يجب أن يحتوي الملف على عمود «كود الصنف» أو «الباركود»': 'The file must have a «Product code» or «Barcode» column',
   'الملف أكبر من 5000 صف': 'The file has more than 5,000 rows',
   'التاريخ غير صحيح': 'Invalid date',
+  "الورقة مُعادة لإعادة عدّ أصناف محددة فقط — «{name}» ليس منها": "The sheet was sent back to recount specific items only — «{name}» is not one of them",
+  "الورقة مُعادة لإعادة عدّ أصناف محددة فقط — لا يمكن إضافة أصناف جديدة": "The sheet was sent back to recount specific items only — new items cannot be added",
 };

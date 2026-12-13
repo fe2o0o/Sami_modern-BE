@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import {
   BadRequestException,
   Injectable,
@@ -522,6 +523,7 @@ export class SalesDeliveryService {
   // HELPERS
   // =========================================================
   private async buildStandalone(dto: CreateSalesDeliveryDto): Promise<Partial<SalesDelivery>> {
+    await assertWholeQuantities(this.dataSource.manager, dto.items ?? []);
     if (!dto.customerId) throw new BadRequestException('يجب اختيار العميل للتسليم المستقل');
     if (!dto.warehouseId) throw new BadRequestException('يجب اختيار المخزن للتسليم المستقل');
 

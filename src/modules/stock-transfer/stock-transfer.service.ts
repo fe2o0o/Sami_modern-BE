@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import {
   BadRequestException,
   ConflictException,
@@ -388,6 +389,7 @@ export class StockTransferService {
   }
 
   private async buildItems(dtos: StockTransferItemDto[]): Promise<StockTransferItem[]> {
+    await assertWholeQuantities(this.dataSource.manager, dtos);
     const ids = [...new Set(dtos.map((d) => d.productId))];
     const products = await this.productRepository.find({ where: { id: In(ids) } });
     const byId = new Map(products.map((p): [string, Product] => [p.id, p]));

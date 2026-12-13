@@ -72,6 +72,14 @@ export class StockAuditLine extends BaseEntity {
   @Column({ type: 'varchar', length: 20, default: StockAuditLineStatus.PENDING })
   lineStatus!: StockAuditLineStatus;
 
+  /**
+   * Sent back for recount and still open for counting (QA A2). While any line of
+   * the sheet has it, ONLY these lines can be counted; cleared on submit. Unlike
+   * `lineStatus` it stays set after the line is recounted, so it can be corrected.
+   */
+  @Column({ type: 'boolean', default: false })
+  recountOpen!: boolean;
+
   @Column({ type: 'varchar', length: 30, nullable: true })
   reasonCode!: string | null;
 

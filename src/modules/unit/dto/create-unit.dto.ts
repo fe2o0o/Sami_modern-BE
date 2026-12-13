@@ -34,4 +34,9 @@ export class CreateUnitDto {
   @IsOptional()
   @IsBoolean({ message: 'الحالة يجب أن تكون قيمة منطقية' })
   isActive?: boolean;
+
+  @ApiPropertyOptional({ default: true, description: 'يقبل الكسور — أوقفه للوحدات المعدودة (قطعة، طقم)' })
+  @IsOptional()
+  @IsBoolean({ message: 'قيمة «يقبل الكسور» يجب أن تكون منطقية' })
+  allowDecimals?: boolean;
 }

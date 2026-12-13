@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import {
   BadRequestException,
   Injectable,
@@ -281,6 +282,7 @@ export class InventoryAdjustmentService {
   }
 
   private async buildItems(dtos: InventoryAdjustmentItemDto[]): Promise<InventoryAdjustmentItem[]> {
+    await assertWholeQuantities(this.dataSource.manager, dtos);
     const productIds = [...new Set(dtos.map((d) => d.productId))];
     const products = await this.productRepository.find({ where: { id: In(productIds) } });
     const byId = new Map(products.map((p): [string, Product] => [p.id, p]));
