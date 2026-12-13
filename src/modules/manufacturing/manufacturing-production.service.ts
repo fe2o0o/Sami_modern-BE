@@ -33,6 +33,7 @@ import { unitCostsOf } from '../sales-invoice/product-unit-cost.util';
 import { businessToday } from '../../common/utils/business-date.util';
 import { directMaterialCostOf, directMaterialLinesOf } from './direct-material.util';
 import { PurchaseInvoiceItem } from '../purchase-invoice/entities/purchase-invoice-item.entity';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 function round2(v: number): number { return Math.round((v + Number.EPSILON) * 100) / 100; }
 function round3(v: number): number { return Math.round((v + Number.EPSILON) * 1000) / 1000; }
@@ -370,16 +371,7 @@ export class ManufacturingProductionService {
               accountingPeriodId: period.id,
               branchId: order.branchId,
               description,
-              lines: original.lines.map((l) => ({
-                accountId: l.accountId,
-                debit: l.credit,
-                credit: l.debit,
-                description: l.description ? `عكس: ${l.description}` : description,
-                supplierId: l.supplierId,
-                employeeId: l.employeeId,
-                productId: l.productId,
-                warehouseId: l.warehouseId,
-              })),
+              lines: buildReversalLines(original.lines, description),
               actorId,
               reversalOfJournalEntryId: original.id,
             },
@@ -516,16 +508,7 @@ export class ManufacturingProductionService {
             accountingPeriodId: period.id,
             branchId: order.branchId,
             description,
-            lines: original.lines.map((l) => ({
-              accountId: l.accountId,
-              debit: l.credit,
-              credit: l.debit,
-              description: l.description ? `عكس: ${l.description}` : description,
-              supplierId: l.supplierId,
-              employeeId: l.employeeId,
-              productId: l.productId,
-              warehouseId: l.warehouseId,
-            })),
+            lines: buildReversalLines(original.lines, description),
             actorId,
             reversalOfJournalEntryId: original.id,
           },

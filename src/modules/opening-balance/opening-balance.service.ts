@@ -56,6 +56,8 @@ import {
   AccountingImpact,
   OpeningBalanceAccountingBuilder,
 } from './opening-balance.accounting-builder';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
+import { tagCashJournalLine } from '../journal-entry/cash-line-tag';
 
 /** One journal line enriched with account code/name for display. */
 export interface PreviewLine {
@@ -513,6 +515,13 @@ export class OpeningBalanceService {
           },
           manager,
         );
+        // The journal line of this cashbook names it (H1).
+        await tagCashJournalLine(manager, {
+          journalEntryId: journalEntry.id,
+          treasuryId: d.treasuryId,
+          amount: Number(d.debit) > 0 ? Number(d.debit) : Number(d.credit),
+          moneyIn: Number(d.debit) > 0,
+        });
       }
       for (const d of bankDetails) {
         await this.bankLedger.record(
@@ -531,6 +540,13 @@ export class OpeningBalanceService {
           },
           manager,
         );
+        // The journal line of this cashbook names it (H1).
+        await tagCashJournalLine(manager, {
+          journalEntryId: journalEntry.id,
+          bankAccountId: d.bankAccountId,
+          amount: Number(d.debit) > 0 ? Number(d.debit) : Number(d.credit),
+          moneyIn: Number(d.debit) > 0,
+        });
       }
 
       // Customers' / suppliers' ledgers (their statements & balances read these).
@@ -696,15 +712,7 @@ export class OpeningBalanceService {
 
       // The ORIGINAL posted journal entry is the source of truth: flip its lines
       // (keeping each line's branch so the reversal is branch-traceable too).
-      const reversalLines: JournalLineInput[] = original.lines.map((line) => ({
-        accountId: line.accountId,
-        branchId: line.branchId,
-        debit: line.credit,
-        credit: line.debit,
-        description: line.description
-          ? `عكس: ${line.description}`
-          : 'عكس رصيد افتتاحي',
-      }));
+      const reversalLines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس رصيد افتتاحي');
 
       const reversalEntry = await this.journalEntryService.createSystemJournalEntry(
         {

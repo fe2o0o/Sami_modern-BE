@@ -9,7 +9,7 @@ import { Branch } from '../branch/entities/branch.entity';
 import { JournalEntry } from '../journal-entry/entities/journal-entry.entity';
 import { JournalEntryLine } from '../journal-entry/entities/journal-entry-line.entity';
 import { JournalEntryService } from '../journal-entry/journal-entry.service';
-import { JournalLineInput } from '../journal-entry/journal-entry.rules';
+import { JournalLineInput, buildReversalLines } from '../journal-entry/journal-entry.rules';
 import { JournalEntryStatus, JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
@@ -218,13 +218,7 @@ export class FiscalYearClosingService {
         accountingPeriodId: period.id,
         description: `عكس قيد إقفال السنة المالية ${fy.name} — ${reason}`,
         reversalOfJournalEntryId: original.id,
-        lines: original.lines.map((l) => ({
-          accountId: l.accountId,
-          branchId: l.branchId,
-          debit: Number(l.credit),
-          credit: Number(l.debit),
-          description: l.description ? `عكس: ${l.description}` : 'عكس قيد الإقفال',
-        })),
+        lines: buildReversalLines(original.lines, 'عكس قيد الإقفال'),
         actorId: actorId ?? null,
         closing: true,
       },

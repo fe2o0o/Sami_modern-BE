@@ -20,6 +20,7 @@ import { JournalEntry } from '../journal-entry/entities/journal-entry.entity';
 import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 import { applyEffectiveAccounts, missingAccountMessage } from '../product/product-accounts';
 import { businessToday } from '../../common/utils/business-date.util';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
@@ -488,15 +489,7 @@ export class ManufacturingStageService {
           branchId: order.branchId,
           description,
           reversalOfJournalEntryId: original.id,
-          lines: original.lines.map((l) => ({
-            accountId: l.accountId,
-            debit: Number(l.credit) || 0,
-            credit: Number(l.debit) || 0,
-            description: l.description ? `عكس: ${l.description}` : description,
-            employeeId: l.employeeId,
-            productId: l.productId,
-            warehouseId: l.warehouseId,
-          })),
+          lines: buildReversalLines(original.lines, description),
           actorId: actorId ?? null,
         },
         manager,

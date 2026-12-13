@@ -46,6 +46,7 @@ import { Voucher } from '../voucher/entities/voucher.entity';
 import { VoucherPartyType, VoucherPaymentMethod, VoucherStatus, VoucherType } from '../voucher/enums/voucher.enum';
 import { VoucherPostingService } from '../voucher/voucher-posting.service';
 import { LandedAllocation, PurchaseLandedExpense, allocateLandedCosts, landedTotal } from './landed-cost.util';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 const round3 = (v: number): number => Math.round((v + Number.EPSILON) * 1000) / 1000;
 
@@ -303,12 +304,7 @@ export class PurchaseInvoicePostingService {
       }
 
       // Reverse the journal via an opposite POSTED entry.
-      const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
-        accountId: l.accountId,
-        debit: l.credit,
-        credit: l.debit,
-        description: l.description ? `عكس: ${l.description}` : 'عكس فاتورة مشتريات',
-      }));
+      const reversalLines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس فاتورة مشتريات');
       const reversalEntry = await this.journalService.createSystemJournalEntry(
         {
           sourceType: JournalSourceType.PURCHASE_INVOICE,

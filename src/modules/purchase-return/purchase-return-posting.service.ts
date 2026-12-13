@@ -43,6 +43,7 @@ import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
 import { JournalLineBuilder } from '../journal-entry/journal-line-builder';
 import { Supplier } from '../supplier/entities/supplier.entity';
 import { missingAccountMessage } from '../product/product-accounts';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 function round2(v: number): number { return Math.round((v + Number.EPSILON) * 100) / 100; }
 function round3(v: number): number { return Math.round((v + Number.EPSILON) * 1000) / 1000; }
@@ -235,12 +236,7 @@ export class PurchaseReturnPostingService {
         );
       }
 
-      const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
-        accountId: l.accountId,
-        debit: l.credit,
-        credit: l.debit,
-        description: l.description ? `عكس: ${l.description}` : 'عكس مردود مشتريات',
-      }));
+      const reversalLines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس مردود مشتريات');
       const reversalEntry = await this.journalService.createSystemJournalEntry(
         {
           sourceType: JournalSourceType.PURCHASE_RETURN,

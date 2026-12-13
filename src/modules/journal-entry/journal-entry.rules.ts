@@ -123,16 +123,20 @@ export function assertPostable(
 
 /**
  * Build the opposite lines for a reversal: debit becomes credit and vice
- * versa, dimensions preserved. Pure.
+ * versa, EVERY dimension preserved (branch, customer / supplier / employee,
+ * treasury / bank, warehouse, product) so the reversal sits on the same
+ * sub-ledgers as the original. Accepts posted entity lines (decimals may come
+ * back as strings) or line inputs. Pure.
  */
 export function buildReversalLines(
-  lines: JournalLineInput[],
+  lines: ReadonlyArray<Omit<JournalLineInput, 'debit' | 'credit'> & { debit: number | string; credit: number | string }>,
+  fallbackDescription = 'عكس قيد',
 ): JournalLineInput[] {
   return lines.map((line) => ({
     accountId: line.accountId,
-    debit: line.credit,
-    credit: line.debit,
-    description: line.description ? `عكس: ${line.description}` : 'عكس قيد',
+    debit: Number(line.credit) || 0,
+    credit: Number(line.debit) || 0,
+    description: (line.description ? `عكس: ${line.description}` : fallbackDescription).slice(0, 500),
     branchId: line.branchId ?? null,
     customerId: line.customerId ?? null,
     supplierId: line.supplierId ?? null,

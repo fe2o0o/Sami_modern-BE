@@ -33,6 +33,7 @@ import {
   JournalLineInput,
 } from '../journal-entry/journal-entry.service';
 import { JournalSourceType } from '../journal-entry/enums/journal-entry.enum';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 /** The cash/bank GL account + branch a voucher moves through. */
 interface CashLeg {
@@ -113,15 +114,19 @@ export class VoucherPostingService {
     const description = `${voucher.type === VoucherType.RECEIPT ? 'سند قبض' : 'سند صرف'} ${voucherNumber} — ${voucher.partyName ?? ''}${notes ? ` — ${notes}` : ''}`.slice(0, 500);
 
     // Journal: RECEIPT → DR cash / CR customer-control; PAYMENT → DR supplier-control / CR cash.
+    // Each line carries its dimension: the cash line the treasury / bank it moved
+    // through, the control line the customer / supplier (H1 / M4).
+    const cashDims = this.cashDims(voucher);
+    const partyDims = this.partyDims(voucher);
     const lines: JournalLineInput[] =
       voucher.type === VoucherType.RECEIPT
         ? [
-            { accountId: cash.accountId, debit: voucher.amount, credit: 0, description },
-            { accountId: controlAccount, debit: 0, credit: voucher.amount, description },
+            { accountId: cash.accountId, debit: voucher.amount, credit: 0, description, ...cashDims },
+            { accountId: controlAccount, debit: 0, credit: voucher.amount, description, ...partyDims },
           ]
         : [
-            { accountId: controlAccount, debit: voucher.amount, credit: 0, description },
-            { accountId: cash.accountId, debit: 0, credit: voucher.amount, description },
+            { accountId: controlAccount, debit: voucher.amount, credit: 0, description, ...partyDims },
+            { accountId: cash.accountId, debit: 0, credit: voucher.amount, description, ...cashDims },
           ];
     const journalEntry = await this.journalService.createSystemJournalEntry(
       {
@@ -244,12 +249,8 @@ export class VoucherPostingService {
     const direct = voucher.paymentMethod === VoucherPaymentMethod.DIRECT;
     const branchId = direct ? voucher.branchId : voucher.branchId ?? (await this.resolveCashLeg(voucher, manager)).branchId;
 
-    const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
-      accountId: l.accountId,
-      debit: l.credit,
-      credit: l.debit,
-      description: l.description ? `عكس: ${l.description}`.slice(0, 500) : 'عكس سند',
-    }));
+    // Same dimensions as the original lines (treasury / bank, customer / supplier).
+    const reversalLines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس سند');
     const reversalEntry = await this.journalService.createSystemJournalEntry(
       {
         sourceType:
@@ -380,8 +381,8 @@ export class VoucherPostingService {
         branchId: voucher.branchId,
         description,
         lines: [
-          { accountId: settings.supplierControlAccountId, debit: voucher.amount, credit: 0, description },
-          { accountId: settings.customerControlAccountId, debit: 0, credit: voucher.amount, description },
+          { accountId: settings.supplierControlAccountId, debit: voucher.amount, credit: 0, description, supplierId },
+          { accountId: settings.customerControlAccountId, debit: 0, credit: voucher.amount, description, customerId },
         ],
         actorId,
       },
@@ -430,6 +431,20 @@ export class VoucherPostingService {
   // =========================================================
   // HELPERS
   // =========================================================
+  /** The cashbook the voucher moved through, for its cash journal line. */
+  private cashDims(voucher: Voucher): Pick<JournalLineInput, 'treasuryId' | 'bankAccountId'> {
+    return voucher.paymentMethod === VoucherPaymentMethod.TREASURY
+      ? { treasuryId: voucher.treasuryId }
+      : { bankAccountId: voucher.bankAccountId };
+  }
+
+  /** The party of the control-account line (none for an ACCOUNT voucher). */
+  private partyDims(voucher: Voucher): Pick<JournalLineInput, 'customerId' | 'supplierId'> {
+    if (voucher.partyType === VoucherPartyType.CUSTOMER) return { customerId: voucher.partyId };
+    if (voucher.partyType === VoucherPartyType.SUPPLIER) return { supplierId: voucher.partyId };
+    return {};
+  }
+
   private resolveControlAccount(voucher: Voucher, settings: AccountingSetting): string {
     // An ACCOUNT voucher hits the chosen GL account directly (expense/income).
     if (voucher.partyType === VoucherPartyType.ACCOUNT) {

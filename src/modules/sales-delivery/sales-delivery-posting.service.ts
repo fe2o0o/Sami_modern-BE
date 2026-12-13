@@ -42,6 +42,7 @@ import { JournalLineBuilder } from '../journal-entry/journal-line-builder';
 import { Customer } from '../customer/entities/customer.entity';
 import { missingAccountMessage } from '../product/product-accounts';
 import { businessToday } from '../../common/utils/business-date.util';
+import { buildReversalLines } from '../journal-entry/journal-entry.rules';
 
 function round2(v: number): number { return Math.round((v + Number.EPSILON) * 100) / 100; }
 function round3(v: number): number { return Math.round((v + Number.EPSILON) * 1000) / 1000; }
@@ -193,12 +194,7 @@ export class SalesDeliveryPostingService {
       if (delivery.journalEntryId) {
         const original = await this.journalService.findWithLines(delivery.journalEntryId);
         if (original) {
-          const reversalLines: JournalLineInput[] = original.lines.map((l) => ({
-            accountId: l.accountId,
-            debit: l.credit,
-            credit: l.debit,
-            description: l.description ? `عكس: ${l.description}` : 'عكس إذن تسليم',
-          }));
+          const reversalLines: JournalLineInput[] = buildReversalLines(original.lines, 'عكس إذن تسليم');
           const reversalEntry = await this.journalService.createSystemJournalEntry(
             {
               sourceType: JournalSourceType.SALES_DELIVERY,
