@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import {
   BadRequestException,
   Injectable,
@@ -568,6 +569,7 @@ export class PurchaseInvoiceService {
     warehouseId: string,
     branchScope: BranchScope = null,
   ): Promise<PurchaseInvoiceItem[]> {
+    await assertWholeQuantities(this.dataSource.manager, itemsDto);
     // Lines bought straight onto a manufacturing order: the order must exist, be in the
     // user's branches and not be produced yet (re-checked when the invoice is posted).
     const orderIds = [...new Set(itemsDto.map((i) => i.manufacturingOrderId).filter((v): v is string => !!v))];

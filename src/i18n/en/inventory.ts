@@ -155,4 +155,6 @@ export const inventory: Record<string, string> = {
   "لا يمكن عكس الفاتورة لأن جزءاً من بضاعتها لم يعد في المخزن — {lines}. استخدم مردود مشتريات للكمية الموجودة": "The invoice can not be reversed: part of its goods is no longer in the warehouse — {lines}. Use a purchase return for the quantity on hand",
   "لا يمكن ترحيل التسوية بالنقص لأن الكمية أكبر من الرصيد — {lines}": "The shortage adjustment can not be posted: the quantity exceeds the balance — {lines}",
   "لا يمكن عكس التسوية بالزيادة لأن جزءاً من كميتها لم يعد في المخزن — {lines}": "The surplus adjustment can not be reversed: part of its quantity is no longer in the warehouse — {lines}",
+  "كمية «{name}» ({qty}) يجب أن تكون عدداً صحيحاً — الوحدة «{unit}» لا تقبل الكسور": "The quantity of «{name}» ({qty}) must be a whole number — the unit «{unit}» does not allow decimals",
+  "قيمة «يقبل الكسور» يجب أن تكون منطقية": "«Allows decimals» must be a boolean",
 };

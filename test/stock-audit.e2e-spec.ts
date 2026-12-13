@@ -173,6 +173,20 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
       await ds.query("DELETE FROM notifications WHERE entity_id = ? AND type LIKE 'stock_audit.%'", [sheetId]);
     }
 
+    // A2: sent back for line «a» only → «b» and new items are locked; «a» can be corrected again.
+    const bBefore = (await audits.sheetDetail(sheetId, actor)).lines.find((l) => l.id === b.id)!.countedQty;
+    await audits.returnSheet(sheetId, { note: 'e2e recount a', lineIds: [a.id] }, admin.id, null);
+    const back = await audits.sheetDetail(sheetId, actor);
+    expect(back.lines.find((l) => l.id === a.id)).toMatchObject({ recountOpen: true, lineStatus: 'recount' });
+    expect(back.lines.find((l) => l.id === b.id)?.recountOpen).toBe(false);
+    await expect(audits.saveCounts(sheetId, { entries: [{ lineId: b.id, qty: 999 }] }, actor)).rejects.toThrow(/أصناف محددة فقط/);
+    await audits.saveCounts(sheetId, { entries: [{ lineId: a.id, qty: beforeA + 5 }] }, actor);
+    await audits.saveCounts(sheetId, { entries: [{ lineId: a.id, qty: beforeA - 1 }] }, actor); // still open after a recount
+    await audits.submit(sheetId, {}, actor);
+    const resubmitted = await audits.sheetDetail(sheetId, actor);
+    expect(resubmitted.lines.every((l) => !l.recountOpen)).toBe(true);
+    expect(resubmitted.lines.find((l) => l.id === b.id)!.countedQty).toBe(bBefore);
+
     await expect(audits.approve(sheetId, {}, actor)).rejects.toThrow(/سبب الفرق/);
     await audits.saveReasons(sheetId, { lines: [{ lineId: a.id, reasonCode: StockAuditReason.DAMAGE }, { lineId: b.id, reasonCode: StockAuditReason.UNRECORDED_RECEIPT }] }, actor, true);
     const approved = await audits.approve(sheetId, {}, actor);

@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { BranchScope, isWithinBranchScope } from '../../common/utils/branch-scope.util';
@@ -462,6 +463,7 @@ export class StockAuditService {
           isExtra: l.isExtra,
           countedQty: l.countedQty,
           lineStatus: l.lineStatus,
+          recountOpen: l.recountOpen,
           location: l.location,
           reasonCode: l.reasonCode,
           note: l.note,
@@ -663,6 +665,7 @@ export class StockAuditService {
       }
       const source = dto.excel ? StockAuditEntrySource.EXCEL : dto.scanned ? StockAuditEntrySource.SCAN : actor.source;
       const touched: StockAuditLine[] = [];
+      const recountOnly = lines.some((l) => l.recountOpen);
 
       for (const e of dto.entries) {
         let line: StockAuditLine | undefined;
@@ -676,6 +679,14 @@ export class StockAuditService {
         } else {
           throw new BadRequestException('حدد الصنف (السطر أو المنتج أو الكود)');
         }
+        // Sent back to recount specific lines: every other line stays as counted (QA A2).
+        if (recountOnly && !line?.recountOpen) {
+          throw new BadRequestException(
+            line
+              ? `الورقة مُعادة لإعادة عدّ أصناف محددة فقط — «${line.productName ?? ''}» ليس منها`
+              : 'الورقة مُعادة لإعادة عدّ أصناف محددة فقط — لا يمكن إضافة أصناف جديدة',
+          );
+        }
         if (!line) {
           line = await this.addExtraLine(sheet, e.productId ?? null, e.code?.trim() ?? null, lines.length + 1, m);
           lines.push(line);
@@ -688,6 +699,7 @@ export class StockAuditService {
         const qty = round3(Number(e.qty));
         const counted = round3(mode === StockAuditEntryMode.ADD ? (line.countedQty ?? 0) + qty : qty);
         if (counted < 0) throw new BadRequestException('الكمية المعدودة لا يمكن أن تكون سالبة');
+        await assertWholeQuantities(m, [{ productId: line.productId, quantity: counted, productName: line.productName }]);
         await this.applyCount(sheet, line, counted, actor, m);
         if (e.location !== undefined) line.location = e.location?.trim() || null;
         await lineRepo.save(line);
@@ -771,6 +783,12 @@ export class StockAuditService {
           await repo.save(l);
         }
       }
+      // The recount round is over: no line stays singled out.
+      const reopened = lines.filter((l) => l.recountOpen);
+      if (reopened.length) {
+        for (const l of reopened) l.recountOpen = false;
+        await repo.save(reopened);
+      }
       Object.assign(sheet, {
         status: StockAuditSheetStatus.SUBMITTED,
         submittedAt: new Date(),
@@ -793,13 +811,17 @@ export class StockAuditService {
       const sheet = await this.lockSheet(sheetId, m);
       if (!isWithinBranchScope(sheet.branchId, scope)) throw new NotFoundException('ورقة الجرد غير موجودة');
       if (sheet.status !== StockAuditSheetStatus.SUBMITTED) throw new BadRequestException('لا يمكن إرجاع إلا ورقة مُسلَّمة');
-      if (dto.lineIds?.length) {
-        const repo = m.getRepository(StockAuditLine);
-        const lines = await repo.find({ where: { sheetId, id: In(dto.lineIds) } });
-        if (lines.length !== new Set(dto.lineIds).size) throw new BadRequestException('أحد السطور لا يتبع ورقة الجرد');
-        for (const l of lines) l.lineStatus = StockAuditLineStatus.RECOUNT;
-        await repo.save(lines);
+      // Specific lines → only they can be counted again (the rest is locked);
+      // no lines → the whole sheet is open again.
+      const repo = m.getRepository(StockAuditLine);
+      const all = await repo.find({ where: { sheetId } });
+      const chosen = new Set(dto.lineIds ?? []);
+      if (all.filter((l) => chosen.has(l.id)).length !== chosen.size) throw new BadRequestException('أحد السطور لا يتبع ورقة الجرد');
+      for (const l of all) {
+        l.recountOpen = chosen.has(l.id);
+        if (l.recountOpen) l.lineStatus = StockAuditLineStatus.RECOUNT;
       }
+      await repo.save(all);
       Object.assign(sheet, {
         status: StockAuditSheetStatus.COUNTING,
         returnedAt: new Date(),

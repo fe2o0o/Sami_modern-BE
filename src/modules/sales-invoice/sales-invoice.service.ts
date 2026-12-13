@@ -1,3 +1,4 @@
+import { assertWholeQuantities } from '../unit/unit-quantity.check';
 import { namedCashSplits } from './cash-splits.util';
 import {
   BadRequestException,
@@ -655,6 +656,7 @@ export class SalesInvoiceService {
     itemsDto: SalesInvoiceItemDto[],
     headerWarehouseId: string | null,
   ): Promise<SalesInvoiceItem[]> {
+    await assertWholeQuantities(this.dataSource.manager, itemsDto);
     const productIds = [...new Set(itemsDto.map((i) => i.productId))];
     const products = await this.productRepository.find({
       where: { id: In(productIds) },

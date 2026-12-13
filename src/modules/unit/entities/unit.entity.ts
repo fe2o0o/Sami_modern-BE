@@ -22,4 +22,8 @@ export class Unit extends BaseEntity {
 
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;
+
+  /** «يقبل الكسور»: off for countable units (piece, set) — quantities must then be whole (QA A3). */
+  @Column({ type: 'boolean', default: true })
+  allowDecimals!: boolean;
 }
