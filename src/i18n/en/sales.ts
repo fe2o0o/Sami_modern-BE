@@ -296,4 +296,10 @@ export const sales: Record<string, string> = {
   "نوع البيع غير صحيح": "Invalid sale type",
   "سبب المرتجع غير صحيح": "Invalid return reason",
   "سبب المرتجع": "Return reason",
+  "كميات تتجاوز المتاح في المخزن: {list}. أكّد البيع بأكثر من المتاح لترحيل الفاتورة": "Quantities exceed what is available in stock: {list}. Confirm selling beyond stock to post the invoice",
+  "«{name}»: مطلوب {requested} والمتاح {available}": "«{name}»: requested {requested}, available {available}",
+  "السطر {n}: الخصم لا يمكن أن يكون سالباً": "Line {n}: the discount cannot be negative",
+  "السطر {n}: نسبة الخصم ({value}%) أكبر من 100%": "Line {n}: the discount ({value}%) is above 100%",
+  "السطر {n}: الخصم ({value}) أكبر من قيمة السطر ({gross})": "Line {n}: the discount ({value}) is above the line value ({gross})",
+  "قيمة الموافقة على تجاوز المتاح يجب أن تكون منطقية": "The oversell confirmation must be a boolean",
 };

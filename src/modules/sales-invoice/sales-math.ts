@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 /**
  * Pure, decimal-safe sales/line arithmetic. The backend is authoritative for
  * every total — Angular only mirrors this for a live preview. The order is
@@ -54,6 +55,26 @@ export function computeLine(line: SalesLineInput): SalesLineTotals {
   const lineTotal = round2(netBeforeTax + vatAmount);
 
   return { gross, discountAmount, netBeforeTax, vatAmount, lineTotal };
+}
+
+/**
+ * Reject a discount that doesn't make sense instead of clamping it silently
+ * (QA M5): a percentage above 100, or a fixed amount above the line's value.
+ * Checked when a document is saved; `computeLine` still clamps for old data.
+ */
+export function assertLineDiscounts(lines: SalesLineInput[]): void {
+  lines.forEach((line, i) => {
+    const value = Number(line.discountValue) || 0;
+    if (value < 0) throw new BadRequestException(`السطر ${i + 1}: الخصم لا يمكن أن يكون سالباً`);
+    if (line.discountType === 'percentage') {
+      if (value > 100) throw new BadRequestException(`السطر ${i + 1}: نسبة الخصم (${value}%) أكبر من 100%`);
+      return;
+    }
+    const gross = round2((line.quantity || 0) * (line.unitPrice || 0));
+    if (value - gross > 0.005) {
+      throw new BadRequestException(`السطر ${i + 1}: الخصم (${value}) أكبر من قيمة السطر (${gross})`);
+    }
+  });
 }
 
 /** Aggregate lines into the invoice-level totals. */

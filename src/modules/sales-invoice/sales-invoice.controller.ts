@@ -17,6 +17,7 @@ import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
 import { UpdateSalesInvoiceDto } from './dto/update-sales-invoice.dto';
 import { ReverseSalesInvoiceDto } from './dto/reverse-sales-invoice.dto';
 import { QuickSaleDto } from './dto/quick-sale.dto';
+import { PostSalesInvoiceDto } from './dto/post-sales-invoice.dto';
 import { QuickSaleService } from './quick-sale.service';
 import { SalesInvoiceQueryDto } from './dto/sales-invoice-query.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
@@ -162,6 +163,13 @@ export class SalesInvoiceController {
     return this.service.remove(id, actorId, branchScope);
   }
 
+  @Get(':id/stock-check')
+  @RequirePermissions('sales_invoices.post')
+  @ApiOperation({ summary: 'أصناف المسودة التي تتجاوز المتاح في المخزن (قبل الترحيل)' })
+  stockCheck(@Param('id', ParseUUIDPipe) id: string, @BranchScope() branchScope: string[] | null) {
+    return this.posting.stockCheck(id, branchScope);
+  }
+
   @Post(':id/post')
   @RequirePermissions('sales_invoices.post')
   @ResponseMessage('تم ترحيل فاتورة المبيعات بنجاح')
@@ -170,8 +178,9 @@ export class SalesInvoiceController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('userId') actorId: string,
     @BranchScope() branchScope: string[] | null,
+    @Body() dto: PostSalesInvoiceDto = {},
   ) {
-    return this.posting.post(id, actorId, branchScope).then((r) => {
+    return this.posting.post(id, actorId, branchScope, { allowOversell: dto?.allowOversell === true }).then((r) => {
       this.notify.salesInvoicePosted(id, actorId);
       this.mfgNotify.createdFromInvoice(id, { userId: actorId });
       return r;

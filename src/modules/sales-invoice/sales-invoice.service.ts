@@ -31,7 +31,7 @@ import { SalesInvoiceQueryDto } from './dto/sales-invoice-query.dto';
 import { SalesInvoiceItemDto } from './dto/sales-invoice-item.dto';
 import { SalesInvoiceCommissionDto } from './dto/sales-invoice-commission.dto';
 import { Employee } from '../employee/entities/employee.entity';
-import { computeInvoice, round2, SalesLineInput } from './sales-math';
+import { assertLineDiscounts, computeInvoice, round2, SalesLineInput } from './sales-math';
 import { Product } from '../product/entities/product.entity';
 import { Unit } from '../unit/entities/unit.entity';
 import { Customer } from '../customer/entities/customer.entity';
@@ -134,6 +134,7 @@ export class SalesInvoiceService {
     const headerWarehouseId = dto.warehouseId ?? this.pickHeaderWarehouse(dto.items);
     await this.assertHeaderRefs({ ...dto, warehouseId: headerWarehouseId });
     const items = await this.buildItems(dto.items, headerWarehouseId);
+    assertLineDiscounts(this.toLineInputs(dto.items));
     const { totals } = computeInvoice(this.toLineInputs(dto.items));
     const commissions = await this.buildCommissions(dto.commissions ?? [], this.commissionBase(items));
     const commissionTotal = round2(commissions.reduce((s, c) => s + c.amount, 0));
@@ -228,7 +229,8 @@ export class SalesInvoiceService {
         }
         await manager.delete(SalesInvoiceItem, { salesInvoiceId: id });
         const items = await this.buildItems(dto.items, invoice.warehouseId);
-        const { totals } = computeInvoice(this.toLineInputs(dto.items));
+        assertLineDiscounts(this.toLineInputs(dto.items));
+    const { totals } = computeInvoice(this.toLineInputs(dto.items));
         invoice.subtotal = totals.subtotal;
         invoice.discountAmount = totals.discountAmount;
         invoice.taxableAmount = totals.taxableAmount;

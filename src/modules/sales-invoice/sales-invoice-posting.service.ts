@@ -111,7 +111,18 @@ export class SalesInvoicePostingService {
   // =========================================================
   // POST
   // =========================================================
-  async post(id: string, actorId?: string, branchScope: string[] | null = null): Promise<SalesInvoice> {
+  /**
+   * @param opts.allowOversell the user saw and accepted that some quantities are
+   *   above what's available (stock − reserved): they're reserved anyway and the
+   *   difference is delivered once procured. Without it such a post is refused, so
+   *   overselling is never silent (QA M2).
+   */
+  async post(
+    id: string,
+    actorId?: string,
+    branchScope: string[] | null = null,
+    opts: { allowOversell?: boolean } = {},
+  ): Promise<SalesInvoice> {
     const invoice = await this.dataSource.transaction(async (manager) => {
       const invoice = await this.lockInvoice(manager, id);
       if (!isWithinBranchScope(invoice.branchId, branchScope)) {
@@ -182,6 +193,10 @@ export class SalesInvoicePostingService {
         quantity: i.quantity,
       }));
       if (stockLines.length && !quick) {
+        if (!opts.allowOversell) {
+          const short = await this.shortagesOf(stockLines, manager, true);
+          if (short.length) throw new BadRequestException(oversellMessage(short));
+        }
         // Hold the goods against this invoice; delivery releases the hold.
         await this.stockService.reserve(stockLines, manager);
       }
@@ -381,6 +396,60 @@ export class SalesInvoicePostingService {
       }
     }
     return invoice;
+  }
+
+  /**
+   * Stock lines of a DRAFT invoice whose quantity is above what's available now
+   * (stock − reserved), per warehouse + product — shown before posting.
+   */
+  async stockCheck(id: string, branchScope: string[] | null = null): Promise<StockShortage[]> {
+    const invoice = await this.dataSource.getRepository(SalesInvoice).findOne({ where: { id }, relations: { items: true } });
+    if (!invoice || !isWithinBranchScope(invoice.branchId, branchScope)) {
+      throw new NotFoundException('لم يتم العثور على فاتورة المبيعات');
+    }
+    if (invoice.status !== SalesInvoiceStatus.DRAFT || invoice.isQuickSale) return [];
+    const manager = this.dataSource.manager;
+    const products = await this.loadProducts(invoice.items.map((i) => i.productId), manager);
+    const lines: StockLineInput[] = invoice.items
+      .filter((i) => i.lineType === SalesLineType.STOCK && products.get(i.productId)?.trackInventory && i.warehouseId)
+      .map((i) => ({
+        warehouseId: i.warehouseId!,
+        productId: i.productId,
+        productName: i.productName ?? products.get(i.productId)?.name,
+        quantity: i.quantity,
+      }));
+    return this.shortagesOf(lines, manager, false);
+  }
+
+  /** Requested vs available (stock − reserved) per warehouse + product; only the short ones. */
+  private async shortagesOf(lines: StockLineInput[], manager: EntityManager, lock: boolean): Promise<StockShortage[]> {
+    const wanted = new Map<string, { line: StockLineInput; qty: number }>();
+    for (const l of lines) {
+      const key = `${l.warehouseId}|${l.productId}`;
+      const cur = wanted.get(key);
+      if (cur) cur.qty += Number(l.quantity) || 0;
+      else wanted.set(key, { line: l, qty: Number(l.quantity) || 0 });
+    }
+    const repo = manager.getRepository(WarehouseStock);
+    const out: StockShortage[] = [];
+    for (const { line, qty } of wanted.values()) {
+      const row = await repo.findOne({
+        where: { warehouseId: line.warehouseId, productId: line.productId },
+        ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+      });
+      const available = Math.round(((Number(row?.quantity) || 0) - (Number(row?.reservedQuantity) || 0)) * 1000) / 1000;
+      const requested = Math.round(qty * 1000) / 1000;
+      if (requested - available > 1e-6) {
+        out.push({
+          productId: line.productId,
+          productName: line.productName ?? '',
+          warehouseId: line.warehouseId,
+          requested,
+          available: Math.max(0, available),
+        });
+      }
+    }
+    return out;
   }
 
   // =========================================================
@@ -965,4 +1034,18 @@ export class SalesInvoicePostingService {
       throw new BadRequestException(message);
     }
   }
+}
+
+/** A stock line asking for more than its warehouse has free. */
+export interface StockShortage {
+  productId: string;
+  productName: string;
+  warehouseId: string;
+  requested: number;
+  available: number;
+}
+
+export function oversellMessage(short: StockShortage[]): string {
+  const list = short.map((x) => `«${x.productName}»: مطلوب ${x.requested} والمتاح ${x.available}`).join('، ');
+  return `كميات تتجاوز المتاح في المخزن: ${list}. أكّد البيع بأكثر من المتاح لترحيل الفاتورة`;
 }
