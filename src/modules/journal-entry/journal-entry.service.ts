@@ -178,11 +178,18 @@ export class JournalEntryService {
     input: CreateSystemJournalEntryInput,
     manager: EntityManager,
   ): Promise<JournalEntry> {
-    const lines = await applyCostCenters(
-      input.lines.filter((l) => (l.debit || 0) > 0 || (l.credit || 0) > 0),
-      manager,
-      { manual: false },
-    );
+    const nonZero = input.lines.filter((l) => (l.debit || 0) > 0 || (l.credit || 0) > 0);
+    // Year-end closing zeroes the P&L accounts — not anyone's spending, so no centers.
+    // A reversal keeps the original's centers as they are (copied by buildReversalLines),
+    // even if the mapping or the center changed since.
+    const lines = input.closing || input.reversalOfJournalEntryId
+      ? nonZero
+      : await applyCostCenters(nonZero, manager, {
+          manual: false,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId ?? null,
+          branchId: input.branchId ?? null,
+        });
     validateLineShapes(lines);
 
     const { fiscalYear } = await this.assertPostingContext(

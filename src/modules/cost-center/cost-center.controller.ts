@@ -13,6 +13,11 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CostCenterService } from './cost-center.service';
 import { CreateCostCenterDto } from './dto/create-cost-center.dto';
 import { UpdateCostCenterDto } from './dto/update-cost-center.dto';
+import { CostCenterMappingService } from './cost-center-mapping.service';
+import {
+  SetCostCenterMappingDto,
+  SetRequireCostCenterDto,
+} from './dto/cost-center-mapping.dto';
 import { ResponseMessage } from '../../common/decorators/response-message.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../permissions/decorators/require-permissions.decorator';
@@ -21,13 +26,41 @@ import { RequirePermissions } from '../permissions/decorators/require-permission
 @ApiBearerAuth('access-token')
 @Controller('cost-centers')
 export class CostCenterController {
-  constructor(private readonly service: CostCenterService) {}
+  constructor(
+    private readonly service: CostCenterService,
+    private readonly mappings: CostCenterMappingService,
+  ) {}
 
   @Get('tree')
   @RequirePermissions('cost_centers.view')
   @ApiOperation({ summary: 'شجرة مراكز التكلفة' })
   tree() {
     return this.service.tree();
+  }
+
+  @Get('mappings')
+  @RequirePermissions('cost_centers.view')
+  @ApiOperation({
+    summary: 'ربط الفروع والأقسام والموظفين والمراحل والمخازن بمراكز التكلفة',
+  })
+  listMappings() {
+    return this.mappings.list();
+  }
+
+  @Put('mappings')
+  @RequirePermissions('cost_centers.edit')
+  @ResponseMessage('تم حفظ الربط')
+  @ApiOperation({ summary: 'ربط عنصر بمركز تكلفة' })
+  setMapping(@Body() dto: SetCostCenterMappingDto) {
+    return this.mappings.set(dto);
+  }
+
+  @Put('mappings/require')
+  @RequirePermissions('cost_centers.edit')
+  @ResponseMessage('تم حفظ الإعداد')
+  @ApiOperation({ summary: 'إلزام مركز التكلفة على سطور الإيرادات والمصروفات' })
+  setRequire(@Body() dto: SetRequireCostCenterDto) {
+    return this.mappings.setRequire(dto.requireCostCenter);
   }
 
   @Get(':id')

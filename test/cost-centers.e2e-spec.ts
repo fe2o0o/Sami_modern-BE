@@ -10,6 +10,9 @@ import { VoucherPostingService } from '../src/modules/voucher/voucher-posting.se
 import { GeneralLedgerService } from '../src/modules/accounting-report/general-ledger.service';
 import { GeneralLedgerQueryDto } from '../src/modules/accounting-report/dto/general-ledger-query.dto';
 import { businessToday } from '../src/common/utils/business-date.util';
+import { CostCenterMappingService } from '../src/modules/cost-center/cost-center-mapping.service';
+import { JournalSourceType } from '../src/modules/journal-entry/enums/journal-entry.enum';
+import { buildReversalLines } from '../src/modules/journal-entry/journal-entry.rules';
 
 /**
  * WRITES to the database in .env (run on a dev copy only):
@@ -297,4 +300,166 @@ const enabled = process.env.COST_CENTERS_DB_TEST === '1';
       .find((n) => n.id === leaf.id);
     expect(node?.lineCount).toBeGreaterThan(0);
   }, 60000);
+
+  it('phase 2: branch / employee mappings tag system entries; reversal keeps them; require flag; mapped center cannot be deleted', async () => {
+    const header = await center('E2E-CC', 'E2E إنتاج');
+    const sales = await center('E2E-CC-2', 'E2E معرض', header.id);
+    const people = await center('E2E-CC-3', 'E2E إدارة', header.id);
+    const maps = app.get(CostCenterMappingService);
+    const journals = app.get(JournalEntryService);
+    const before = await maps.list();
+    const employee = before.employees[0];
+    const branchBefore =
+      before.branches.find((b) => b.id === ctx.branchId)?.costCenterId ?? null;
+    const [defaults] = await ds.query<{ r: string | null; e: string | null }[]>(
+      'SELECT (SELECT default_cost_center_id FROM chart_of_accounts WHERE id = ?) AS r, (SELECT default_cost_center_id FROM chart_of_accounts WHERE id = ?) AS e',
+      [ctx.revenue, ctx.expense],
+    );
+    await ds.query(
+      'UPDATE chart_of_accounts SET default_cost_center_id = NULL WHERE id IN (?, ?)',
+      [ctx.revenue, ctx.expense],
+    );
+    const post = (sourceType: string, lines: Record<string, unknown>[]) =>
+      ds.transaction((m) =>
+        journals.createSystemJournalEntry(
+          {
+            sourceType,
+            entryDate: today,
+            fiscalYearId: ctx.period.fiscal_year_id,
+            accountingPeriodId: ctx.period.id,
+            branchId: ctx.branchId,
+            description: 'e2e cost center phase 2',
+            lines: lines as never,
+            actorId: ctx.adminId,
+          },
+          m,
+        ),
+      );
+    try {
+      await maps.set({
+        kind: 'branch',
+        id: ctx.branchId,
+        costCenterId: sales.id,
+      });
+      // Sales: the revenue line takes the branch's sales center; the cash line stays untagged.
+      const inv = await post(JournalSourceType.SALES_INVOICE, [
+        { accountId: ctx.cash, debit: 50, credit: 0 },
+        { accountId: ctx.revenue, debit: 0, credit: 50 },
+      ]);
+      expect((await lineCenters(inv.id)).map((l) => l.cost_center_id)).toEqual([
+        null,
+        sales.id,
+      ]);
+
+      // The mapping changes → the reversal still carries the original center.
+      await maps.set({ kind: 'branch', id: ctx.branchId, costCenterId: null });
+      const full = await journals.findWithLines(inv.id);
+      const rev = await ds.transaction(async (m) => {
+        const r = await journals.createSystemJournalEntry(
+          {
+            sourceType: JournalSourceType.SALES_INVOICE,
+            entryDate: today,
+            fiscalYearId: ctx.period.fiscal_year_id,
+            accountingPeriodId: ctx.period.id,
+            branchId: ctx.branchId,
+            description: 'e2e reversal',
+            lines: buildReversalLines(full!.lines, 'عكس'),
+            reversalOfJournalEntryId: inv.id,
+            actorId: ctx.adminId,
+          },
+          m,
+        );
+        await journals.markEntryReversed(inv.id, r.id, 'e2e', ctx.adminId, m);
+        return r;
+      });
+      expect(
+        (await lineCenters(rev.id)).map((l) => l.cost_center_id).sort(),
+      ).toEqual([null, sales.id].sort());
+
+      // Employee: an expense line carrying the employee takes the employee's center.
+      if (employee) {
+        await maps.set({
+          kind: 'employee',
+          id: employee.id,
+          costCenterId: people.id,
+        });
+        try {
+          const pay = await post(JournalSourceType.PAYROLL, [
+            {
+              accountId: ctx.expense,
+              debit: 20,
+              credit: 0,
+              employeeId: employee.id,
+            },
+            { accountId: ctx.cash, debit: 0, credit: 20 },
+          ]);
+          expect((await lineCenters(pay.id))[0].cost_center_id).toBe(people.id);
+          const payFull = await journals.findWithLines(pay.id);
+          await ds.transaction((m) =>
+            journals.createSystemJournalEntry(
+              {
+                sourceType: JournalSourceType.PAYROLL,
+                entryDate: today,
+                fiscalYearId: ctx.period.fiscal_year_id,
+                accountingPeriodId: ctx.period.id,
+                branchId: ctx.branchId,
+                description: 'e2e reversal',
+                lines: buildReversalLines(payFull!.lines, 'عكس'),
+                reversalOfJournalEntryId: pay.id,
+                actorId: ctx.adminId,
+              },
+              m,
+            ),
+          );
+        } finally {
+          await maps.set({
+            kind: 'employee',
+            id: employee.id,
+            costCenterId: employee.costCenterId,
+          });
+        }
+      }
+
+      // «إلزام مركز التكلفة»: an expense line left without a center is refused.
+      await maps.setRequire(true);
+      try {
+        await expect(
+          post(JournalSourceType.PAYROLL, [
+            { accountId: ctx.expense, debit: 10, credit: 0 },
+            { accountId: ctx.cash, debit: 0, credit: 10 },
+          ]),
+        ).rejects.toThrow('يحتاج مركز تكلفة');
+      } finally {
+        await maps.setRequire(before.settings.requireCostCenter);
+      }
+
+      // A mapped center cannot be deleted; a header cannot be mapped.
+      const unused = await center('E2E-CC-4', 'E2E بلا قيود', header.id);
+      await maps.set({
+        kind: 'branch',
+        id: ctx.branchId,
+        costCenterId: unused.id,
+      });
+      await expect(
+        app.get(CostCenterService).remove(unused.id, ctx.adminId),
+      ).rejects.toThrow('مربوط');
+      await expect(
+        maps.set({ kind: 'branch', id: ctx.branchId, costCenterId: header.id }),
+      ).rejects.toThrow('مركز رئيسي');
+    } finally {
+      await maps.set({
+        kind: 'branch',
+        id: ctx.branchId,
+        costCenterId: branchBefore,
+      });
+      await ds.query(
+        'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
+        [defaults.r, ctx.revenue],
+      );
+      await ds.query(
+        'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
+        [defaults.e, ctx.expense],
+      );
+    }
+  }, 120000);
 });

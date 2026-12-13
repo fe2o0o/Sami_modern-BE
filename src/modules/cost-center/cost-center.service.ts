@@ -209,6 +209,21 @@ export class CostCenterService {
         'لا يمكن حذف مركز مستخدم كمركز افتراضي لحسابات — غيّره في الحسابات أولاً',
       );
     }
+    const [mapped] = await this.dataSource.query<{ n: string | number }[]>(
+      `SELECT
+         (SELECT COUNT(*) FROM branches WHERE sales_cost_center_id = ? AND deleted_at IS NULL)
+       + (SELECT COUNT(*) FROM departments WHERE cost_center_id = ? AND deleted_at IS NULL)
+       + (SELECT COUNT(*) FROM employees WHERE cost_center_id = ? AND deleted_at IS NULL)
+       + (SELECT COUNT(*) FROM manufacturing_stages WHERE cost_center_id = ? AND deleted_at IS NULL)
+       + (SELECT COUNT(*) FROM warehouses WHERE cost_center_id = ? AND deleted_at IS NULL)
+       + (SELECT COUNT(*) FROM accounting_settings WHERE internal_production_cost_center_id = ? OR external_manufacturing_cost_center_id = ?) AS n`,
+      [id, id, id, id, id, id, id],
+    );
+    if (Number(mapped?.n ?? 0) > 0) {
+      throw new BadRequestException(
+        'لا يمكن حذف مركز مربوط بفرع أو قسم أو موظف أو مرحلة أو مخزن أو بإعدادات التصنيع — فك الربط من «الربط» أولاً',
+      );
+    }
     await this.repository.update(id, { deletedBy: actorId ?? null });
     await this.repository.softDelete(id);
   }

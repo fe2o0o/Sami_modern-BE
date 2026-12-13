@@ -24,6 +24,10 @@ export class Branch extends BaseEntity {
   @Column({ type: 'varchar', length: 36, nullable: true })
   managerEmployeeId!: string | null;
 
+  /** Sales cost center (showroom) — revenue, discounts, returns and cost of sales of the branch. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  salesCostCenterId!: string | null;
+
   @Column({ type: 'varchar', length: 30, nullable: true })
   phone!: string | null;
 

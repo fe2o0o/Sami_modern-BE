@@ -193,7 +193,6 @@ export const finance: Record<string, string> = {
   'تاريخ الفاتورة خارج نطاق الفترة المحاسبية': 'The invoice date is outside the accounting period',
   'لا يمكن تعديل أو حذف فاتورة مُرحّلة — استخدم العكس أو المردود': 'A posted invoice cannot be edited or deleted — use reversal or a return',
   'المورّد غير نشط': 'Supplier is inactive',
-  'المخزن غير موجود': 'Warehouse not found',
   'لا يمكن ترحيل فاتورة المشتريات لأن {reason}': 'Cannot post the purchase invoice because {reason}',
   'لا يمكن ترحيل مردود المشتريات لأن {reason}': 'Cannot post the purchase return because {reason}',
   // Reasons (always used after «… لأن»), hence lower-case.
@@ -384,4 +383,10 @@ export const finance: Record<string, string> = {
   'بيع': 'Sales',
   'خدمات مساندة': 'Support services',
   'إداري': 'Administrative',
+  'السطر {n}: الحساب «{name}» يحتاج مركز تكلفة (إلزام مركز التكلفة مفعّل في الإعدادات) — اختر مركزاً أو اربط المستند بمركز من «مراكز التكلفة ← الربط»': 'Line {n}: the account “{name}” needs a cost center (cost centers are required in the settings) — choose one or link the document in “Cost centers → Links”',
+  'لا يمكن حذف مركز مربوط بفرع أو قسم أو موظف أو مرحلة أو مخزن أو بإعدادات التصنيع — فك الربط من «الربط» أولاً': 'A center linked to a branch, department, employee, stage, warehouse or the manufacturing settings cannot be deleted — remove the link in “Links” first',
+  'القسم غير موجود': 'Department not found',
+  'مرحلة التصنيع غير موجودة': 'Manufacturing stage not found',
+  'تم حفظ الربط': 'Link saved',
+  'تم حفظ الإعداد': 'Setting saved',
 };
