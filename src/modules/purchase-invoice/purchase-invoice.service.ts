@@ -22,6 +22,7 @@ import { UpdatePurchaseInvoiceDto } from './dto/update-purchase-invoice.dto';
 import { PurchaseInvoiceQueryDto } from './dto/purchase-invoice-query.dto';
 import { PurchaseInvoiceItemDto } from './dto/purchase-invoice-item.dto';
 import {
+  assertLineDiscounts,
   computeInvoice,
   round2,
   SalesLineInput,
@@ -129,6 +130,7 @@ export class PurchaseInvoiceService {
   ): Promise<PurchaseInvoice> {
     await this.assertHeaderRefs(dto);
     const items = await this.buildItems(dto.items, dto.warehouseId, branchScope);
+    assertLineDiscounts(this.toLineInputs(dto.items));
     const { totals } = computeInvoice(this.toLineInputs(dto.items));
     const landedExpenses = await this.applyLandedExpenses(dto.landedExpenses ?? [], items);
     const paymentType = dto.paymentType ?? PurchasePaymentType.CREDIT;
@@ -230,7 +232,8 @@ export class PurchaseInvoiceService {
       if (dto.items) {
         await manager.delete(PurchaseInvoiceItem, { purchaseInvoiceId: id });
         const items = await this.buildItems(dto.items, invoice.warehouseId, branchScope);
-        const { totals } = computeInvoice(this.toLineInputs(dto.items));
+        assertLineDiscounts(this.toLineInputs(dto.items));
+    const { totals } = computeInvoice(this.toLineInputs(dto.items));
         invoice.subtotal = totals.subtotal;
         invoice.discountAmount = totals.discountAmount;
         invoice.taxableAmount = totals.taxableAmount;

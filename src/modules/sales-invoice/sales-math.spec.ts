@@ -1,4 +1,4 @@
-import { computeInvoice, computeLine } from './sales-math';
+import { assertLineDiscounts, computeInvoice, computeLine } from './sales-math';
 
 describe('sales-math', () => {
   describe('computeLine', () => {
@@ -95,6 +95,22 @@ describe('sales-math', () => {
       expect(totals.taxableAmount).toBe(10000);
       expect(totals.vatAmount).toBe(1330);
       expect(totals.totalAmount).toBe(11330);
+    });
+  });
+
+  describe('assertLineDiscounts (M5)', () => {
+    const line = (discountType: 'fixed' | 'percentage', discountValue: number) => ({ quantity: 2, unitPrice: 50, discountType, discountValue, vatRate: 0 });
+    it('accepts 0–100% and a fixed discount up to the line value', () => {
+      expect(() => assertLineDiscounts([line('percentage', 100), line('fixed', 100), line('fixed', 0)])).not.toThrow();
+    });
+    it('rejects a percentage above 100', () => {
+      expect(() => assertLineDiscounts([line('fixed', 1), line('percentage', 150)])).toThrow(/السطر 2: نسبة الخصم \(150%\) أكبر من 100%/);
+    });
+    it('rejects a fixed discount above the line value', () => {
+      expect(() => assertLineDiscounts([line('fixed', 101)])).toThrow(/السطر 1: الخصم \(101\) أكبر من قيمة السطر \(100\)/);
+    });
+    it('rejects a negative discount', () => {
+      expect(() => assertLineDiscounts([line('percentage', -5)])).toThrow(/سالباً/);
     });
   });
 });
