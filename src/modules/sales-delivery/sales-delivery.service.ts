@@ -13,11 +13,10 @@ import {
   SalesDeliverySource,
   SalesDeliveryStatus,
 } from './enums/sales-delivery.enum';
-import { CreateSalesDeliveryDto, SalesDeliveryItemDto } from './dto/create-sales-delivery.dto';
+import { CreateSalesDeliveryDto } from './dto/create-sales-delivery.dto';
 import { UpdateSalesDeliveryDto } from './dto/update-sales-delivery.dto';
 import { SalesDeliveryQueryDto } from './dto/sales-delivery-query.dto';
 import { SalesInvoice } from '../sales-invoice/entities/sales-invoice.entity';
-import { SalesInvoiceItem } from '../sales-invoice/entities/sales-invoice-item.entity';
 import { SalesInvoiceStatus, SalesLineType } from '../sales-invoice/enums/sales-invoice.enum';
 import { Customer } from '../customer/entities/customer.entity';
 import { Warehouse } from '../warehouse/entities/warehouse.entity';
@@ -214,10 +213,13 @@ export class SalesDeliveryService {
   async create(dto: CreateSalesDeliveryDto, actorId?: string): Promise<SalesDelivery> {
     await this.assertPeriod(dto.fiscalYearId, dto.accountingPeriodId);
 
-    const header =
-      dto.source === SalesDeliverySource.INVOICE
-        ? await this.buildFromInvoice(dto)
-        : await this.buildStandalone(dto);
+    // An invoice's delivery ORDER is built from the invoice when it is posted (all
+    // its stock + manufacturing lines, ordered quantities, production-order links).
+    // A hand-built one would lack all of that, so a create only rebuilds a missing
+    // order the same way — never a second one, and never from the request's lines.
+    if (dto.source === SalesDeliverySource.INVOICE) return this.createInvoiceOrder(dto, actorId);
+
+    const header = await this.buildStandalone(dto);
 
     const delivery = this.repository.create({
       deliveryNumber: null,
@@ -241,27 +243,47 @@ export class SalesDeliveryService {
     if (dto.notes !== undefined) delivery.notes = dto.notes ?? null;
     await this.assertPeriod(delivery.fiscalYearId, delivery.accountingPeriodId);
 
+    // An invoice-linked order's lines mirror the invoice (ordered quantities, line
+    // types, production-order links) and are confirmed/cancelled one by one —
+    // rebuilding them from a request would wipe all of that.
+    if (dto.items && delivery.source === SalesDeliverySource.INVOICE) {
+      throw new BadRequestException(
+        'أصناف أمر التسليم المرتبط بفاتورة تأتي من الفاتورة ولا تُعدَّل — أكّد أو ألغِ تسليم كل صنف من صفحة الأمر',
+      );
+    }
+
     return this.dataSource.transaction(async (manager) => {
       if (dto.items) {
-        const rebuilt =
-          delivery.source === SalesDeliverySource.INVOICE
-            ? await this.buildFromInvoice(
-                { ...dto, source: SalesDeliverySource.INVOICE, salesInvoiceId: delivery.salesInvoiceId! } as CreateSalesDeliveryDto,
-                id,
-              )
-            : await this.buildStandalone({
-                ...dto,
-                source: SalesDeliverySource.STANDALONE,
-                customerId: delivery.customerId,
-                warehouseId: delivery.warehouseId,
-                branchId: delivery.branchId,
-              } as CreateSalesDeliveryDto);
+        const rebuilt = await this.buildStandalone({
+          ...dto,
+          source: SalesDeliverySource.STANDALONE,
+          customerId: delivery.customerId,
+          warehouseId: delivery.warehouseId,
+          branchId: delivery.branchId,
+        } as CreateSalesDeliveryDto);
         await manager.delete(SalesDeliveryItem, { salesDeliveryId: id });
         delivery.items = rebuilt.items ?? [];
       }
       delivery.updatedBy = actorId ?? null;
       return manager.getRepository(SalesDelivery).save(delivery);
     });
+  }
+
+  /** Rebuild a posted invoice's missing delivery order (see `create`). */
+  private async createInvoiceOrder(dto: CreateSalesDeliveryDto, actorId?: string): Promise<SalesDelivery> {
+    if (!dto.salesInvoiceId) throw new BadRequestException('يجب اختيار الفاتورة للتسليم من فاتورة');
+    await this.loadPostedInvoice(dto.salesInvoiceId);
+    const existing = await this.repository.findOne({ where: { salesInvoiceId: dto.salesInvoiceId } });
+    if (existing) {
+      throw new BadRequestException('لهذه الفاتورة أمر تسليم بالفعل — أكّد تسليم الأصناف من صفحة الأمر');
+    }
+    const order = await this.autoCreateForInvoice(dto.salesInvoiceId, actorId);
+    if (!order) throw new BadRequestException('الفاتورة لا تحتوي على أصناف تُسلَّم');
+    if (dto.notes) {
+      order.notes = dto.notes;
+      await this.repository.save(order);
+    }
+    return order;
   }
 
   async remove(id: string, actorId?: string): Promise<void> {
@@ -499,63 +521,6 @@ export class SalesDeliveryService {
   // =========================================================
   // HELPERS
   // =========================================================
-  private async buildFromInvoice(
-    dto: CreateSalesDeliveryDto,
-    excludeDeliveryId?: string,
-  ): Promise<Partial<SalesDelivery>> {
-    if (!dto.salesInvoiceId) throw new BadRequestException('يجب اختيار الفاتورة للتسليم من فاتورة');
-    const invoice = await this.loadPostedInvoice(dto.salesInvoiceId);
-    const itemById = new Map(invoice.items.map((i): [string, SalesInvoiceItem] => [i.id, i]));
-    const alreadyDelivered = await this.deliveredQtyByItem(invoice.items.map((i) => i.id), excludeDeliveryId);
-
-    const requested = new Map<string, number>();
-    for (const d of dto.items) {
-      if (!d.salesInvoiceItemId) throw new BadRequestException('سطر بدون مرجع في الفاتورة');
-      requested.set(d.salesInvoiceItemId, round3((requested.get(d.salesInvoiceItemId) ?? 0) + d.quantity));
-    }
-
-    const items = dto.items.map((d, index) => {
-      const src = itemById.get(d.salesInvoiceItemId!);
-      if (!src) throw new BadRequestException('أحد السطور لا يخص هذه الفاتورة');
-      if (src.lineType !== SalesLineType.STOCK) {
-        throw new BadRequestException(`الصنف "${src.productName}" تصنيع ولا يُسلّم من المخزن`);
-      }
-      const remaining = round3(src.quantity - (alreadyDelivered.get(src.id) ?? 0));
-      if (requested.get(src.id)! - remaining > 1e-6) {
-        throw new BadRequestException(`الكمية المُسلّمة من "${src.productName}" تتجاوز المتبقي (${remaining})`);
-      }
-      const item = new SalesDeliveryItem();
-      item.lineNumber = index + 1;
-      item.salesInvoiceItemId = src.id;
-      item.productId = src.productId;
-      // Ship each line from the warehouse chosen on its invoice line (a stock
-      // line always has one — manufacturing lines were rejected above).
-      if (!src.warehouseId) {
-        throw new BadRequestException(`الصنف "${src.productName}" بدون مخزن ولا يمكن تسليمه`);
-      }
-      item.warehouseId = src.warehouseId;
-      item.unitId = src.unitId;
-      item.productCode = src.productCode;
-      item.productName = src.productName;
-      item.unitName = src.unitName;
-      item.quantity = d.quantity;
-      item.unitCostAtPost = 0;
-      item.lineCost = 0;
-      return item;
-    });
-
-    return {
-      source: SalesDeliverySource.INVOICE,
-      salesInvoiceId: invoice.id,
-      invoiceNumber: invoice.invoiceNumber,
-      customerId: invoice.customerId,
-      // Representative header warehouse = the first delivered line's.
-      warehouseId: items[0]?.warehouseId ?? invoice.warehouseId ?? undefined,
-      branchId: invoice.branchId,
-      items,
-    };
-  }
-
   private async buildStandalone(dto: CreateSalesDeliveryDto): Promise<Partial<SalesDelivery>> {
     if (!dto.customerId) throw new BadRequestException('يجب اختيار العميل للتسليم المستقل');
     if (!dto.warehouseId) throw new BadRequestException('يجب اختيار المخزن للتسليم المستقل');
