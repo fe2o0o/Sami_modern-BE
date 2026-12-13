@@ -2,6 +2,7 @@ import { INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { AccountingPeriodService } from '../src/modules/accounting-period/accounting-period.service';
 import { FiscalYearService } from '../src/modules/fiscal-year/fiscal-year.service';
 import { FiscalYear } from '../src/modules/fiscal-year/entities/fiscal-year.entity';
 import { AccountingPeriod } from '../src/modules/accounting-period/entities/accounting-period.entity';
@@ -81,7 +82,7 @@ const TO = '2001-12-31';
       const created = await fiscalYears.create({ name: 'سنة e2e إقفال', code: 'E2E-FY-CLOSE', startDate: FROM, endDate: TO, generateAccountingPeriods: true } as never, admin.id);
       fy = (await fyRepo.findOne({ where: { id: created.id } }))!;
     }
-    if (fy.isClosed) await fiscalYears.reopen(fy.id, admin.role_id, admin.id);
+    if (fy.isClosed) await fiscalYears.reopen(fy.id, admin.role_id, 'e2e reopen', admin.id);
     const periods = ds.getRepository(AccountingPeriod);
     await periods.update({ fiscalYearId: fy.id }, { isClosed: false });
     const june = (await periods
@@ -163,8 +164,13 @@ const TO = '2001-12-31';
       ),
     ).rejects.toThrow(/مغلقة/);
 
+    // M3: a period of the closed year can't be reopened; the year needs a reason.
+    const periodService = app.get(AccountingPeriodService);
+    await expect(periodService.reopen(june.id, 'e2e period reopen', admin.id)).rejects.toThrow(/سنة مالية مغلقة/);
+    await expect(fiscalYears.reopen(fy.id, admin.role_id, '   ', admin.id)).rejects.toThrow(/سبب إعادة الفتح/);
+
     // Reopen → closing entry reversed, the year's result is back.
-    const reopened = await fiscalYears.reopen(fy.id, admin.role_id, admin.id);
+    const reopened = await fiscalYears.reopen(fy.id, admin.role_id, 'e2e reopen', admin.id);
     expect(reopened.isClosed).toBe(false);
     expect(reopened.closingJournalEntryId).toBeNull();
     near(await yearResultBalance(), yearNet);
@@ -177,5 +183,22 @@ const TO = '2001-12-31';
     // Still out of the period result after the reversal.
     const income2 = await reports.incomeStatement({ fiscalYearId: fy.id, fromDate: FROM, toDate: TO } as never, null);
     near(income2.netProfit, preview.netIncome);
+
+    // M3: the close and the reopen are logged — reason + who had closed it kept.
+    let log = await fiscalYears.statusLog(fy.id);
+    expect(log[0]).toMatchObject({ targetType: 'fiscal_year', action: 'reopened', reason: 'e2e reopen' });
+    expect(log[0].previousClosedByName).toBeTruthy();
+    expect(log[0].previousClosedAt).toBeTruthy();
+    expect(log[1]).toMatchObject({ targetType: 'fiscal_year', action: 'closed' });
+
+    // A period of the (now open) year: reopen needs a reason, then it's logged too.
+    await expect(periodService.reopen(june.id, '', admin.id)).rejects.toThrow(/سبب إعادة الفتح/);
+    await periodService.reopen(june.id, 'e2e period reopen', admin.id);
+    log = await fiscalYears.statusLog(fy.id);
+    expect(log[0]).toMatchObject({ targetType: 'accounting_period', targetId: june.id, action: 'reopened', reason: 'e2e period reopen' });
+    expect(log[0].periodName).toBeTruthy();
+    await periodService.close(june.id, admin.id);
+    log = await fiscalYears.statusLog(fy.id);
+    expect(log[0]).toMatchObject({ targetType: 'accounting_period', action: 'closed', reason: null });
   }, 120000);
 });

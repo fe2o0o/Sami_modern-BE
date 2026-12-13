@@ -1,3 +1,4 @@
+import { ReopenDto } from '../accounting-period/dto/reopen.dto';
 import {
   Body,
   Controller,
@@ -100,6 +101,13 @@ export class FiscalYearController {
     return this.fiscalYearService.setCurrent(id);
   }
 
+  @Get(':id/status-log')
+  @RequirePermissions('fiscal_years.view')
+  @ApiOperation({ summary: 'سجل إقفال وإعادة فتح السنة المالية وفتراتها' })
+  statusLog(@Param('id', ParseUUIDPipe) id: string) {
+    return this.fiscalYearService.statusLog(id);
+  }
+
   @Get(':id/closing-preview')
   @RequirePermissions('fiscal_years.view')
   @ApiOperation({ summary: 'معاينة قيد إقفال السنة المالية' })
@@ -124,9 +132,10 @@ export class FiscalYearController {
   @ApiOperation({ summary: 'إعادة فتح السنة المالية (مدير النظام)' })
   reopen(
     @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReopenDto,
     @CurrentUser('roleId') roleId: string,
     @CurrentUser('userId') actorId: string,
   ) {
-    return this.fiscalYearService.reopen(id, roleId, actorId).then((r) => (this.notify.fiscalYearChanged(id, 'reopened', actorId), r));
+    return this.fiscalYearService.reopen(id, roleId, dto.reason, actorId).then((r) => (this.notify.fiscalYearChanged(id, 'reopened', actorId), r));
   }
 }
