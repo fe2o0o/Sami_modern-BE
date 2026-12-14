@@ -16,6 +16,7 @@ import {
 import { CostAllocationRun } from './entities/cost-allocation-run.entity';
 import { CostAllocationService } from './cost-allocation.service';
 import { CostAllocationController } from './cost-allocation.controller';
+import { CostCenterDashboardService } from './cost-center-dashboard.service';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { CostAllocationController } from './cost-allocation.controller';
     CostCenterMappingService,
     CostCenterReportService,
     CostAllocationService,
+    CostCenterDashboardService,
   ],
   exports: [CostCenterService, TypeOrmModule],
 })

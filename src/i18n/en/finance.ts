@@ -427,4 +427,9 @@ export const finance: Record<string, string> = {
   "الفترة المحاسبية غير صحيحة": "Invalid accounting period",
   "توزيع مراكز التكلفة": "Cost center allocation",
   "توزيع المصاريف على مراكز التكلفة": "Expense allocation to cost centers",
+  "مركز التكلفة غير موجود": "Cost center not found",
+  "غير مصنّف": "Unclassified",
+  "لوحة مراكز التكلفة — المؤشرات والتوزيع والاتجاه والمقارنة": "Cost center dashboard — KPIs, distribution, trend and comparison",
+  "تفاصيل مركز تكلفة — الحسابات والاتجاه": "Cost center details — accounts and trend",
+  "حركات مركز تكلفة (قيود مرحّلة، مقسّمة صفحات)": "Cost center movements (posted entries, paginated)",
 };

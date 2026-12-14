@@ -16,6 +16,11 @@ import { FinancialStatementsService } from '../src/modules/accounting-report/fin
 import { JournalSourceType } from '../src/modules/journal-entry/enums/journal-entry.enum';
 import { buildReversalLines } from '../src/modules/journal-entry/journal-entry.rules';
 import { CostAllocationService } from '../src/modules/cost-center/cost-allocation.service';
+import { CostCenterDashboardService } from '../src/modules/cost-center/cost-center-dashboard.service';
+import {
+  CostCenterDashboardQueryDto,
+  CostCenterLinesQueryDto,
+} from '../src/modules/cost-center/dto/cost-center-dashboard.dto';
 
 /**
  * WRITES to the database in .env (run on a dev copy only):
@@ -710,6 +715,220 @@ const enabled = process.env.COST_CENTERS_DB_TEST === '1';
       if (runId) await svc.reverse(runId, 'e2e', ctx.adminId);
       for (const id of posted) await reverse(id);
       await svc.removeRule(rule.id, ctx.adminId);
+    }
+  }, 180000);
+  it('dashboard: KPIs, header roll-up, unallocated, drill-down and lines reconcile with the income statement; a reversal nets to zero', async () => {
+    const header = await center('E2E-CC', 'E2E إنتاج');
+    const workshop = await center('E2E-CC-1', 'E2E ورشة', header.id);
+    const showroom = await center('E2E-CC-2', 'E2E معرض', header.id);
+    const dash = app.get(CostCenterDashboardService);
+    const journals = app.get(JournalEntryService);
+    const q = {
+      dateFrom: today,
+      dateTo: today,
+      compare: 'none',
+    } as CostCenterDashboardQueryDto;
+    const lq = (extra: Partial<CostCenterLinesQueryDto> = {}) =>
+      ({ ...q, perPage: 200, ...extra }) as CostCenterLinesQueryDto;
+    const rowOf = (d: Awaited<ReturnType<typeof dash.dashboard>>, id: string) =>
+      d.rows.find((r) => r.id === id)!;
+
+    const [defaults] = await ds.query<{ e: string | null; r: string | null }[]>(
+      `SELECT (SELECT default_cost_center_id FROM chart_of_accounts WHERE id = ?) AS e,
+              (SELECT default_cost_center_id FROM chart_of_accounts WHERE id = ?) AS r`,
+      [ctx.expense, ctx.revenue],
+    );
+    await ds.query(
+      'UPDATE chart_of_accounts SET default_cost_center_id = NULL WHERE id IN (?, ?)',
+      [ctx.expense, ctx.revenue],
+    );
+
+    const before = await dash.dashboard(q, null);
+    const beforeShowroom = await dash.detail(showroom.id, q, null);
+    const beforeUn = await dash.detail('unallocated', q, null);
+    const beforeLines = await dash.lines(showroom.id, lq(), null);
+    const posted: string[] = [];
+    try {
+      // One entry, several centers + one untagged line.
+      const draft = await manualDraft([
+        {
+          accountId: ctx.expense,
+          debit: 40.25,
+          credit: 0,
+          costCenterId: workshop.id,
+        },
+        {
+          accountId: ctx.expense,
+          debit: 9,
+          credit: 0,
+          costCenterId: showroom.id,
+        },
+        {
+          accountId: ctx.revenue,
+          debit: 0,
+          credit: 100,
+          costCenterId: showroom.id,
+        },
+        { accountId: ctx.expense, debit: 3, credit: 0 },
+        {
+          accountId: ctx.cash,
+          debit: 100,
+          credit: 0,
+          treasuryId: ctx.treasuryId,
+        },
+        {
+          accountId: ctx.cash,
+          debit: 0,
+          credit: 52.25,
+          treasuryId: ctx.treasuryId,
+        },
+      ]);
+      const entry = await journals.post(draft.id, ctx.adminId);
+      posted.push(entry.id);
+
+      const after = await dash.dashboard(q, null);
+      expect(after.kpis.revenue - before.kpis.revenue).toBeCloseTo(100, 2);
+      expect(after.kpis.expenses - before.kpis.expenses).toBeCloseTo(49.25, 2);
+      expect(
+        after.kpis.unallocated!.expenses - before.kpis.unallocated!.expenses,
+      ).toBeCloseTo(3, 2);
+      // header = Σ children (no double counting)
+      const dHeader =
+        rowOf(after, header.id).expenses - rowOf(before, header.id).expenses;
+      const dWorkshop =
+        rowOf(after, workshop.id).expenses -
+        rowOf(before, workshop.id).expenses;
+      const dShowroom =
+        rowOf(after, showroom.id).expenses -
+        rowOf(before, showroom.id).expenses;
+      expect(dWorkshop).toBeCloseTo(40.25, 2);
+      expect(dShowroom).toBeCloseTo(9, 2);
+      expect(dHeader).toBeCloseTo(dWorkshop + dShowroom, 2);
+      expect(rowOf(after, showroom.id).showsProfit).toBe(true);
+      // Σ leaves = KPI total
+      const leafSum = after.rows
+        .filter((r) => !r.isHeader)
+        .reduce((s, r) => s + r.expenses, 0);
+      expect(leafSum).toBeCloseTo(after.kpis.expenses, 2);
+
+      // Σ centers + unallocated = income statement net profit
+      const statement = await app
+        .get(FinancialStatementsService)
+        .incomeStatement(
+          {
+            fiscalYearId: ctx.period.fiscal_year_id,
+            fromDate: today,
+            toDate: today,
+          },
+          null,
+        );
+      expect(after.reconciliation!.totalNet).toBeCloseTo(
+        statement.netProfit,
+        2,
+      );
+      expect(after.trend.total.net.reduce((s, v) => s + v, 0)).toBeCloseTo(
+        after.kpis.net,
+        2,
+      );
+
+      // branch filter / empty branch scope
+      const scoped = await dash.dashboard(
+        { ...q, branchId: ctx.branchId },
+        null,
+      );
+      expect(scoped.kpis.revenue).toBeGreaterThanOrEqual(100);
+      const none = await dash.dashboard(q, []);
+      expect(none.kpis.revenue).toBe(0);
+      expect(none.kpis.expenses).toBe(0);
+
+      // center filter = the subtree only; unallocated out of scope
+      const sub = await dash.dashboard({ ...q, costCenterId: header.id }, null);
+      expect(sub.scoped).toBe(true);
+      expect(sub.kpis.unallocated).toBeNull();
+      expect(
+        sub.rows.every(
+          (r) =>
+            [header.id, workshop.id, showroom.id].includes(r.id) ||
+            r.parentId === header.id,
+        ),
+      ).toBe(true);
+      expect(sub.kpis.expenses).toBeCloseTo(
+        rowOf(after, header.id).expenses,
+        2,
+      );
+
+      // drill-down: totals, accounts and the paginated lines agree
+      const det = await dash.detail(showroom.id, q, null);
+      expect(det.totals.revenue - beforeShowroom.totals.revenue).toBeCloseTo(
+        100,
+        2,
+      );
+      expect(det.totals.expenses - beforeShowroom.totals.expenses).toBeCloseTo(
+        9,
+        2,
+      );
+      expect(det.totals.expenses).toBeCloseTo(
+        rowOf(after, showroom.id).expenses,
+        2,
+      );
+      const accSum = det.accounts.reduce(
+        (s, a) => s + (a.accountType === 'revenue' ? a.net : -a.net),
+        0,
+      );
+      expect(accSum).toBeCloseTo(det.totals.net, 2);
+      const headerDet = await dash.detail(header.id, q, null);
+      expect(
+        headerDet.children.reduce((s, c) => s + c.expenses, 0),
+      ).toBeCloseTo(headerDet.totals.expenses, 2);
+
+      const lines = await dash.lines(showroom.id, lq(), null);
+      expect(lines.total - beforeLines.total).toBe(2);
+      expect(lines.totals.credit - lines.totals.debit).toBeCloseTo(
+        det.totals.net,
+        2,
+      );
+      const mine = await dash.lines(
+        showroom.id,
+        lq({ search: entry.entryNumber! }),
+        null,
+      );
+      expect(mine.rows.length).toBe(2);
+      expect(mine.rows.every((r) => r.entryId === entry.id)).toBe(true);
+      const page2 = await dash.lines(
+        showroom.id,
+        lq({ perPage: 1, page: 2, search: entry.entryNumber! }),
+        null,
+      );
+      expect(page2.rows.length).toBe(1);
+      expect(page2.total).toBe(2);
+
+      const un = await dash.detail('unallocated', q, null);
+      expect(un.totals.expenses - beforeUn.totals.expenses).toBeCloseTo(3, 2);
+
+      // reversal: everything back to where it was
+      await reverse(entry.id);
+      posted.pop();
+      const back = await dash.dashboard(q, null);
+      expect(back.kpis.revenue).toBeCloseTo(before.kpis.revenue, 2);
+      expect(back.kpis.expenses).toBeCloseTo(before.kpis.expenses, 2);
+      expect(rowOf(back, header.id).expenses).toBeCloseTo(
+        rowOf(before, header.id).expenses,
+        2,
+      );
+      expect(back.kpis.unallocated!.expenses).toBeCloseTo(
+        before.kpis.unallocated!.expenses,
+        2,
+      );
+    } finally {
+      for (const id of posted) await reverse(id);
+      await ds.query(
+        'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
+        [defaults.e, ctx.expense],
+      );
+      await ds.query(
+        'UPDATE chart_of_accounts SET default_cost_center_id = ? WHERE id = ?',
+        [defaults.r, ctx.revenue],
+      );
     }
   }, 180000);
 });
