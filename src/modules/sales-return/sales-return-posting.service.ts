@@ -31,6 +31,7 @@ import { StockMovementType } from '../stock/enums/stock.enum';
 import { SequenceService } from '../sequence/sequence.service';
 import { CustomerLedgerService } from '../customer/customer-ledger.service';
 import { CustomerTransactionType } from '../customer/enums/customer-transaction.enum';
+import { CustomerTransaction } from '../customer/entities/customer-transaction.entity';
 import { CashSubledgerService } from '../cash-subledger/cash-subledger.service';
 import {
   JournalEntryService,
@@ -175,6 +176,39 @@ export class SalesReturnPostingService {
           },
           manager,
         );
+        // Mirror the cash sale on the customer statement: the return (credit) and
+        // the refund paid back (debit) — net zero, so the balance is unchanged but
+        // the statement shows both, like a cash invoice shows invoice + receipt.
+        await this.customerLedger.record(
+          {
+            customerId: ret.customerId,
+            transactionDate: ret.returnDate,
+            type: CustomerTransactionType.SALES_RETURN,
+            sourceType: JournalSourceType.SALES_RETURN,
+            sourceId: ret.id,
+            sourceNumber: number,
+            debit: 0,
+            credit: ret.totalAmount,
+            description: `مردود مبيعات نقدي ${number}`,
+            actorId,
+          },
+          manager,
+        );
+        await this.customerLedger.record(
+          {
+            customerId: ret.customerId,
+            transactionDate: ret.returnDate,
+            type: CustomerTransactionType.PAYMENT,
+            sourceType: JournalSourceType.SALES_RETURN,
+            sourceId: ret.id,
+            sourceNumber: number,
+            debit: ret.totalAmount,
+            credit: 0,
+            description: `رد قيمة مردود نقدي ${number}`,
+            actorId,
+          },
+          manager,
+        );
       }
 
       ret.returnNumber = number;
@@ -313,6 +347,43 @@ export class SalesReturnPostingService {
           },
           manager,
         );
+        // Undo the two statement mirror lines — only if the return wrote them
+        // (cash returns posted before they existed have none to undo).
+        const mirrored = await manager.getRepository(CustomerTransaction).count({
+          where: { sourceType: JournalSourceType.SALES_RETURN, sourceId: ret.id, type: CustomerTransactionType.PAYMENT },
+        });
+        if (mirrored) {
+          await this.customerLedger.record(
+            {
+              customerId: ret.customerId,
+              transactionDate: dto.reversalDate,
+              type: CustomerTransactionType.REVERSAL,
+              sourceType: JournalSourceType.SALES_RETURN,
+              sourceId: ret.id,
+              sourceNumber: ret.returnNumber,
+              debit: ret.totalAmount,
+              credit: 0,
+              description: `عكس مردود مبيعات نقدي ${ret.returnNumber ?? ''}`,
+              actorId,
+            },
+            manager,
+          );
+          await this.customerLedger.record(
+            {
+              customerId: ret.customerId,
+              transactionDate: dto.reversalDate,
+              type: CustomerTransactionType.REVERSAL,
+              sourceType: JournalSourceType.SALES_RETURN,
+              sourceId: ret.id,
+              sourceNumber: ret.returnNumber,
+              debit: 0,
+              credit: ret.totalAmount,
+              description: `عكس رد قيمة مردود نقدي ${ret.returnNumber ?? ''}`,
+              actorId,
+            },
+            manager,
+          );
+        }
       }
 
       // The quantity this return closed on the delivery order is owed again (the
