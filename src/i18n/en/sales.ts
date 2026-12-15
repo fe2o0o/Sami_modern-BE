@@ -302,4 +302,8 @@ export const sales: Record<string, string> = {
   "السطر {n}: نسبة الخصم ({value}%) أكبر من 100%": "Line {n}: the discount ({value}%) is above 100%",
   "السطر {n}: الخصم ({value}) أكبر من قيمة السطر ({gross})": "Line {n}: the discount ({value}) is above the line value ({gross})",
   "قيمة الموافقة على تجاوز المتاح يجب أن تكون منطقية": "The oversell confirmation must be a boolean",
+  "الخصم من رصيد العميل لا يحتاج خزنة أو حساباً بنكياً": "Deducting from the customer's balance needs no treasury or bank account",
+  "لا يمكن الخصم من رصيد عميل البيع السريع — المرتجع يُرد نقداً": "The quick-sale walk-in customer has no balance to deduct from — refund the return in cash",
+  "طريقة التسوية غير صحيحة": "Invalid settlement",
+  "طريقة التسوية لفاتورة نقدية: رد نقدي أو خصم من رصيد العميل": "Settlement of a cash invoice: cash refund or deduct from the customer's balance",
 };
