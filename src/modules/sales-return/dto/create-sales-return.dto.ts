@@ -13,7 +13,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { ReturnManufacturingAction, SALES_RETURN_REASONS, SalesReturnReason } from '../enums/sales-return.enum';
+import { ReturnManufacturingAction, SALES_RETURN_REASONS, SalesReturnReason, SalesReturnSettlement } from '../enums/sales-return.enum';
 
 export class SalesReturnItemDto {
   @ApiProperty({ format: 'uuid', description: 'سطر الفاتورة الأصلية المُرتجَع منه' })
@@ -66,6 +66,12 @@ export class CreateSalesReturnDto {
   @IsOptional()
   @IsString()
   notes?: string | null;
+
+  /** Cash invoice: refund the money (default) or take it off the customer's balance. */
+  @ApiPropertyOptional({ enum: SalesReturnSettlement, description: 'طريقة التسوية لفاتورة نقدية: رد نقدي أو خصم من رصيد العميل' })
+  @IsOptional()
+  @IsEnum(SalesReturnSettlement, { message: 'طريقة التسوية غير صحيحة' })
+  settlement?: SalesReturnSettlement;
 
   /** Cash invoice: the treasury the refund leaves (default: the invoice's own). */
   @ApiPropertyOptional({ format: 'uuid', description: 'خزنة رد المبلغ (افتراضياً خزنة الفاتورة)' })

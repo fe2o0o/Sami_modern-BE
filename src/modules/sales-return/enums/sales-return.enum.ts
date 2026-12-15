@@ -48,3 +48,14 @@ export const SALES_RETURN_STATUS_LABELS: Record<SalesReturnStatus, string> = {
   [SalesReturnStatus.POSTED]: 'مُرحّل',
   [SalesReturnStatus.REVERSED]: 'معكوس',
 };
+
+/**
+ * How a CASH invoice's return is settled: the money goes back from a treasury / bank
+ * (refund, default) or it is taken off what the customer owes (customer_balance —
+ * the return is then booked like a credit return). A credit invoice's return always
+ * lowers the balance.
+ */
+export enum SalesReturnSettlement {
+  REFUND = 'refund',
+  CUSTOMER_BALANCE = 'customer_balance',
+}
