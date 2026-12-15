@@ -120,6 +120,9 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
       returns.returnableInvoices({ page: 1, perPage: 50, skip: 0, ...q } as never, null) as unknown as Promise<{ items: { id: string }[] }>;
     expect((await search({ search: '01000000999', quickOnly: true })).items.some((i) => i.id === invoice.id)).toBe(true);
     expect((await search({ search: invoice.invoiceNumber })).items.some((i) => i.id === invoice.id)).toBe(true);
+    // The search shows the invoice date as a plain date (not a shifted UTC timestamp).
+    const found = (await search({ search: invoice.invoiceNumber })).items.find((i) => i.id === invoice.id) as unknown as { invoiceDate: string };
+    expect(found.invoiceDate).toBe(invoice.invoiceDate);
     expect((await search({ search: invoice.invoiceNumber, dateTo: '2000-01-01' })).items.some((i) => i.id === invoice.id)).toBe(false);
 
     const returnable = await returns.returnableItems(invoice.id);

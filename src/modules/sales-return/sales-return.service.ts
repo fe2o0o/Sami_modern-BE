@@ -240,7 +240,7 @@ export class SalesReturnService {
     qb.select([
       'i.id AS id',
       'i.invoiceNumber AS invoiceNumber',
-      'i.invoiceDate AS invoiceDate',
+      "DATE_FORMAT(i.invoiceDate, '%Y-%m-%d') AS invoiceDate", // plain date — a raw DATE becomes a UTC timestamp (previous day in Cairo)
       'i.customerId AS customerId',
       'COALESCE(i.walkInCustomerName, c.name) AS customerName',
       'COALESCE(i.walkInCustomerMobile, c.mobile) AS customerMobile',
