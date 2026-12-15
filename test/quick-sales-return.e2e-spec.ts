@@ -9,7 +9,7 @@ import { SalesReturnService } from '../src/modules/sales-return/sales-return.ser
 import { SalesReturnPostingService } from '../src/modules/sales-return/sales-return-posting.service';
 import { businessToday } from '../src/common/utils/business-date.util';
 import { Treasury } from '../src/modules/treasury/entities/treasury.entity';
-import { SalesReturnReason } from '../src/modules/sales-return/enums/sales-return.enum';
+import { SalesReturnReason, SalesReturnSettlement } from '../src/modules/sales-return/enums/sales-return.enum';
 import { SalesInvoicePostingService } from '../src/modules/sales-invoice/sales-invoice-posting.service';
 import { SalesDeliveryPostingService } from '../src/modules/sales-delivery/sales-delivery-posting.service';
 
@@ -250,5 +250,96 @@ const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01
     await app.get(SalesDeliveryPostingService).reverseLine(order.id, order.item_id, today, admin.id, null);
     await app.get(SalesInvoicePostingService).reverse(invoice.id, { reason: 'e2e', reversalDate: today, accountingPeriodId: period.id } as never, admin.id, null);
     near(await balance(customer.id), start);
+  }, 120000);
+  it('a cash return can be taken off the customer balance (خصم من رصيد العميل)', async () => {
+    const today = businessToday();
+    const [row]: { branch_id: string; warehouse_id: string; product_id: string }[] = await ds.query(
+      `SELECT w.branch_id, ws.warehouse_id, ws.product_id FROM warehouse_stock ws
+         JOIN warehouses w ON w.id = ws.warehouse_id AND w.is_active = 1 AND w.deleted_at IS NULL
+         JOIN products p ON p.id = ws.product_id AND p.track_inventory = 1 AND p.product_type <> 'service' AND p.deleted_at IS NULL
+        WHERE ws.quantity - ws.reserved_quantity >= 2 AND ws.avg_cost > 0 AND w.branch_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM treasuries t WHERE t.branch_id = w.branch_id AND t.is_active = 1 AND t.deleted_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM stock_audit_sheets s WHERE s.warehouse_id = ws.warehouse_id AND s.status IN ('pending','counting','submitted') AND s.freeze_stock = 1 AND s.deleted_at IS NULL)
+        LIMIT 1`,
+    );
+    const [t1]: { id: string; account_id: string }[] = await ds.query(
+      'SELECT id, account_id FROM treasuries WHERE branch_id = ? AND is_active = 1 AND deleted_at IS NULL ORDER BY code LIMIT 1',
+      [row.branch_id],
+    );
+    const [customer]: { id: string }[] = await ds.query("SELECT id FROM customers WHERE deleted_at IS NULL AND is_active = 1 AND code <> 'QUICK-SALE' LIMIT 1");
+    const [admin]: { id: string }[] = await ds.query("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = 'ADMIN' AND u.deleted_at IS NULL LIMIT 1");
+    const start = await balance(customer.id);
+
+    // A cash quick sale to a registered customer: 2 × 300, paid → balance unchanged.
+    const invoice = await app.get(QuickSaleService).createAndPost(
+      {
+        warehouseId: row.warehouse_id,
+        branchId: row.branch_id,
+        customerId: customer.id,
+        payments: [{ cashAccountId: t1.account_id, treasuryId: t1.id, amount: 600 }],
+        items: [{ productId: row.product_id, quantity: 2, unitPrice: 300 }],
+      } as never,
+      admin.id,
+      null,
+    );
+    near(await balance(customer.id), start);
+    const returns = app.get(SalesReturnService);
+    const returnable = await returns.returnableItems(invoice.id);
+    expect(returnable.invoice.canSettleOnBalance).toBe(true);
+    const line = returnable.lines[0];
+
+    // One unit back, taken off the balance: no cash leaves, the customer is credited 300.
+    const quick = app.get(QuickSalesReturnService);
+    await expect(
+      quick.createAndPost(
+        { salesInvoiceId: invoice.id, settlement: SalesReturnSettlement.CUSTOMER_BALANCE, treasuryId: t1.id, items: [{ salesInvoiceItemId: line.salesInvoiceItemId, quantity: 1 }] },
+        admin.id,
+        null,
+      ),
+    ).rejects.toThrow(/لا يحتاج خزنة/);
+    const ret = await quick.createAndPost(
+      { salesInvoiceId: invoice.id, settlement: SalesReturnSettlement.CUSTOMER_BALANCE, items: [{ salesInvoiceItemId: line.salesInvoiceItemId, quantity: 1 }] },
+      admin.id,
+      null,
+    );
+    expect(ret.paymentType).toBe('credit');
+    expect(ret.treasuryId).toBeNull();
+    expect(ret.cashAccountId).toBeNull();
+    near((await cashbook(t1.id, ret.id)).out, 0);
+    expect(await statement(customer.id, ret.id)).toEqual([{ type: 'sales_return', debit: 0, credit: 300 }]);
+    near(await balance(customer.id), start - 300);
+    // The journal credits the customer control account, tagged with the customer.
+    const [ar] = await ds.query(
+      `SELECT COALESCE(SUM(l.credit),0) c FROM journal_entry_lines l JOIN journal_entries e ON e.id = l.journal_entry_id
+        WHERE e.source_type = 'sales_return' AND e.source_id = ? AND l.customer_id = ?`,
+      [ret.id, customer.id],
+    );
+    near(Number(ar.c), 300);
+
+    // Reversal gives the 300 back to the balance.
+    await app.get(SalesReturnPostingService).reverse(ret.id, { reversalDate: today, reason: 'e2e', accountingPeriodId: ret.accountingPeriodId } as never, admin.id, null);
+    near(await balance(customer.id), start);
+
+    // The walk-in quick-sale customer has no balance to settle on.
+    const walkIn = await app.get(QuickSaleService).createAndPost(
+      {
+        warehouseId: row.warehouse_id,
+        branchId: row.branch_id,
+        customerName: 'e2e walk-in',
+        payments: [{ cashAccountId: t1.account_id, treasuryId: t1.id, amount: 300 }],
+        items: [{ productId: row.product_id, quantity: 1, unitPrice: 300 }],
+      } as never,
+      admin.id,
+      null,
+    );
+    const walkInReturnable = await returns.returnableItems(walkIn.id);
+    expect(walkInReturnable.invoice.canSettleOnBalance).toBe(false);
+    await expect(
+      quick.createAndPost(
+        { salesInvoiceId: walkIn.id, settlement: SalesReturnSettlement.CUSTOMER_BALANCE, items: [{ salesInvoiceItemId: walkInReturnable.lines[0].salesInvoiceItemId, quantity: 1 }] },
+        admin.id,
+        null,
+      ),
+    ).rejects.toThrow(/عميل البيع السريع/);
   }, 120000);
 });

@@ -9,7 +9,8 @@ import { BranchScope, applyBranchScope, isWithinBranchScope, resolveWriteBranch 
 import { Brackets, DataSource, In, Repository } from 'typeorm';
 import { SalesReturn } from './entities/sales-return.entity';
 import { SalesReturnItem } from './entities/sales-return-item.entity';
-import { SalesReturnStatus } from './enums/sales-return.enum';
+import { SalesReturnSettlement, SalesReturnStatus } from './enums/sales-return.enum';
+import { QUICK_SALE_CUSTOMER_CODE } from '../sales-invoice/quick-sale.service';
 import { CreateSalesReturnDto, SalesReturnItemDto } from './dto/create-sales-return.dto';
 import { UpdateSalesReturnDto } from './dto/update-sales-return.dto';
 import { ReturnableInvoiceQueryDto, SalesReturnQueryDto } from './dto/sales-return-query.dto';
@@ -188,6 +189,8 @@ export class SalesReturnService {
         cashSplits: invoice.cashSplits,
         // Where the refund leaves by default (the invoice's own treasury / bank).
         refundSource: invoice.paymentType === SalesPaymentType.CASH ? this.defaultRefundSource(invoice) : null,
+        // A cash invoice of a registered customer may be settled on the customer's balance.
+        canSettleOnBalance: invoice.paymentType === SalesPaymentType.CASH && !(await this.isWalkInCustomer(invoice.customerId)),
       },
       lines,
     };
@@ -279,6 +282,30 @@ export class SalesReturnService {
    * (any active one — like the quick sale, it may belong to another branch), else
    * the invoice's own. Credit → none.
    */
+  /**
+   * The return's payment type + refund source. A cash invoice settled on the
+   * customer's balance is booked as a CREDIT return (receivable credited, customer
+   * statement credited, no cashbox) — refused for the walk-in quick-sale customer.
+   */
+  private async resolveSettlement(
+    invoice: SalesInvoice,
+    dto: { settlement?: SalesReturnSettlement; treasuryId?: string | null; bankAccountId?: string | null },
+  ): Promise<RefundSource & { paymentType: SalesPaymentType }> {
+    if (invoice.paymentType === SalesPaymentType.CASH && dto.settlement === SalesReturnSettlement.CUSTOMER_BALANCE) {
+      if (dto.treasuryId || dto.bankAccountId) throw new BadRequestException('الخصم من رصيد العميل لا يحتاج خزنة أو حساباً بنكياً');
+      if (await this.isWalkInCustomer(invoice.customerId)) {
+        throw new BadRequestException('لا يمكن الخصم من رصيد عميل البيع السريع — المرتجع يُرد نقداً');
+      }
+      return { paymentType: SalesPaymentType.CREDIT, cashAccountId: null, treasuryId: null, bankAccountId: null };
+    }
+    return { paymentType: invoice.paymentType, ...(await this.resolveRefundSource(invoice, dto)) };
+  }
+
+  private async isWalkInCustomer(customerId: string): Promise<boolean> {
+    const c = await this.customerRepository.findOne({ where: { id: customerId }, select: { id: true, code: true }, withDeleted: true });
+    return c?.code === QUICK_SALE_CUSTOMER_CODE;
+  }
+
   private async resolveRefundSource(
     invoice: SalesInvoice,
     dto: { treasuryId?: string | null; bankAccountId?: string | null },
@@ -325,8 +352,7 @@ export class SalesReturnService {
       branchId: resolveWriteBranch(branchScope, invoice.branchId),
       fiscalYearId: dto.fiscalYearId,
       accountingPeriodId: dto.accountingPeriodId,
-      paymentType: invoice.paymentType,
-      ...(await this.resolveRefundSource(invoice, dto)),
+      ...(await this.resolveSettlement(invoice, dto)),
       status: SalesReturnStatus.DRAFT,
       reason: dto.reason ?? null,
       notes: dto.notes ?? null,
@@ -352,9 +378,15 @@ export class SalesReturnService {
     if (dto.notes !== undefined) salesReturn.notes = dto.notes ?? null;
     if (dto.reason !== undefined) salesReturn.reason = dto.reason ?? null;
     await this.assertPeriod(salesReturn.fiscalYearId, salesReturn.accountingPeriodId);
-    if (dto.treasuryId !== undefined || dto.bankAccountId !== undefined) {
+    if (dto.settlement !== undefined || dto.treasuryId !== undefined || dto.bankAccountId !== undefined) {
       const invoice = await this.loadPostedInvoice(salesReturn.salesInvoiceId);
-      Object.assign(salesReturn, await this.resolveRefundSource(invoice, dto));
+      // Keep the draft's current choice when only the cashbox changes.
+      const settlement =
+        dto.settlement ??
+        (invoice.paymentType === SalesPaymentType.CASH && salesReturn.paymentType === SalesPaymentType.CREDIT
+          ? SalesReturnSettlement.CUSTOMER_BALANCE
+          : SalesReturnSettlement.REFUND);
+      Object.assign(salesReturn, await this.resolveSettlement(invoice, { ...dto, settlement }));
     }
 
     return this.dataSource.transaction(async (manager) => {
