@@ -126,6 +126,12 @@ export const DEFAULT_CHART_OF_ACCOUNTS: SeedAccountNode[] = [
             nameEn: 'Finished Goods Inventory',
           },
           {
+            code: '138000',
+            nameAr: 'مصاريف مشتريات تحت التسوية',
+            nameEn: 'Purchase Expenses Clearing',
+            description: 'وسيط لمصاريف الشراء المحمّلة: يُقيَّد بسند الصرف ثم يُحمَّل على تكلفة البضاعة مع فاتورة الشراء (رصيده صفر بعد التسوية)',
+          },
+          {
             code: '139000',
             nameAr: 'بضاعة مباعة لم تُسلَّم',
             nameEn: 'Goods Sold Not Yet Delivered',
@@ -249,6 +255,12 @@ export const DEFAULT_CHART_OF_ACCOUNTS: SeedAccountNode[] = [
         nameAr: 'إيرادات المبيعات',
         nameEn: 'Sales Revenue',
         description: 'إيرادات بيع البضاعة والمنتجات',
+      },
+      {
+        code: '420000',
+        nameAr: 'إيرادات أخرى',
+        nameEn: 'Other Revenue',
+        description: 'إيرادات غير تشغيلية، منها زيادة جرد المخزون',
       },
     ],
   },
