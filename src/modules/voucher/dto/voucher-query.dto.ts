@@ -19,6 +19,18 @@ export class VoucherQueryDto extends PaginationQueryDto {
   @IsUUID()
   partyId?: string;
 
+  /** Vouchers of this customer (as the voucher's party). */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+
+  /** Vouchers of this supplier — as the party, or paid by a customer's direct transfer. */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  supplierId?: string;
+
   @ApiPropertyOptional({ enum: VoucherPaymentMethod })
   @IsOptional()
   @IsEnum(VoucherPaymentMethod)

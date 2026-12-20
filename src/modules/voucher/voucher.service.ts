@@ -196,6 +196,7 @@ export class VoucherService {
         new Brackets((w) => {
           w.where('v.voucherNumber LIKE :s', { s: `%${query.search}%` })
             .orWhere('v.partyName LIKE :s', { s: `%${query.search}%` })
+            .orWhere('v.counterpartyName LIKE :s', { s: `%${query.search}%` })
             .orWhere('v.reference LIKE :s', { s: `%${query.search}%` });
         }),
       );
@@ -203,6 +204,13 @@ export class VoucherService {
     if (query.type) qb.andWhere('v.type = :t', { t: query.type });
     // A direct transfer belongs to both parties' lists.
     if (query.partyId) qb.andWhere('(v.partyId = :pid OR v.counterpartyId = :pid)', { pid: query.partyId });
+    if (query.customerId) {
+      qb.andWhere('v.partyType = :cpt AND v.partyId = :cid', { cpt: VoucherPartyType.CUSTOMER, cid: query.customerId });
+    }
+    if (query.supplierId) {
+      // The supplier's own vouchers, plus the direct transfers a customer paid to it.
+      qb.andWhere('((v.partyType = :spt AND v.partyId = :sid) OR v.counterpartyId = :sid)', { spt: VoucherPartyType.SUPPLIER, sid: query.supplierId });
+    }
     if (query.paymentMethod) qb.andWhere('v.paymentMethod = :pm', { pm: query.paymentMethod });
     if (query.status) qb.andWhere('v.status = :st', { st: query.status });
     if (query.fiscalYearId) qb.andWhere('v.fiscalYearId = :fy', { fy: query.fiscalYearId });

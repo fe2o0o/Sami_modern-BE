@@ -23,6 +23,9 @@ export interface GeneralLedgerMovement {
   sourceNumber: string | null;
   costCenterId: string | null;
   costCenterName: string | null;
+  /** The customer / supplier the entry is about (both on a direct transfer: customer paid supplier). */
+  customerName: string | null;
+  supplierName: string | null;
   debit: number;
   credit: number;
   runningBalance: number;
@@ -124,6 +127,15 @@ export class GeneralLedgerService {
       .addSelect('l.costCenterId', 'costCenterId')
       .addSelect("CONCAT(cc.code, ' - ', cc.name)", 'costCenterName')
       .leftJoin('cost_centers', 'cc', 'cc.id = l.cost_center_id')
+      // The line's own party first, else the party any other line of the entry is tagged with.
+      .addSelect(
+        `COALESCE((SELECT c.name FROM customers c WHERE c.id = l.customer_id), (SELECT MAX(c2.name) FROM journal_entry_lines x JOIN customers c2 ON c2.id = x.customer_id WHERE x.journal_entry_id = je.id AND x.deleted_at IS NULL))`,
+        'customerName',
+      )
+      .addSelect(
+        `COALESCE((SELECT s.name FROM suppliers s WHERE s.id = l.supplier_id), (SELECT MAX(s2.name) FROM journal_entry_lines y JOIN suppliers s2 ON s2.id = y.supplier_id WHERE y.journal_entry_id = je.id AND y.deleted_at IS NULL))`,
+        'supplierName',
+      )
       .orderBy('je.entryDate', 'ASC')
       .addOrderBy('je.entryNumber', 'ASC')
       .addOrderBy('l.lineNumber', 'ASC')
@@ -142,6 +154,8 @@ export class GeneralLedgerService {
         lineDescription: string | null;
         costCenterId: string | null;
         costCenterName: string | null;
+        customerName: string | null;
+        supplierName: string | null;
       }>();
 
     const running = runningBalances(
@@ -160,6 +174,8 @@ export class GeneralLedgerService {
       sourceNumber: r.sourceNumber,
       costCenterId: r.costCenterId ?? null,
       costCenterName: r.costCenterName ?? null,
+      customerName: r.customerName ?? null,
+      supplierName: r.supplierName ?? null,
       debit: round2(Number(r.debit)),
       credit: round2(Number(r.credit)),
       runningBalance: running[i].runningBalance,
@@ -213,6 +229,7 @@ export class GeneralLedgerService {
     if (query.costCenterId) {
       qb.andWhere('l.costCenterId = :costCenterId', { costCenterId: query.costCenterId });
     }
+    this.applyPartyFilters(qb, query);
     // One source, or several separated by commas.
     const sourceTypes = (query.sourceType ?? '').split(',').map((v) => v.trim()).filter(Boolean);
     if (sourceTypes.length) {
@@ -228,6 +245,22 @@ export class GeneralLedgerService {
       );
     }
     return qb;
+  }
+
+  /** Keep the lines of entries that touch the chosen customer / supplier (any line of the entry tagged with it). */
+  private applyPartyFilters(qb: SelectQueryBuilder<JournalEntryLine>, query: GeneralLedgerQueryDto): void {
+    if (query.customerId) {
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM journal_entry_lines pc WHERE pc.journal_entry_id = je.id AND pc.customer_id = :glCustomerId AND pc.deleted_at IS NULL)',
+        { glCustomerId: query.customerId },
+      );
+    }
+    if (query.supplierId) {
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM journal_entry_lines ps WHERE ps.journal_entry_id = je.id AND ps.supplier_id = :glSupplierId AND ps.deleted_at IS NULL)',
+        { glSupplierId: query.supplierId },
+      );
+    }
   }
 
   /** Σdebit − Σcredit for the account across all posted lines before `from`. */
@@ -252,6 +285,8 @@ export class GeneralLedgerService {
     if (query.costCenterId) {
       qb.andWhere('l.costCenterId = :costCenterId', { costCenterId: query.costCenterId });
     }
+    // A party filter narrows the opening too, so the running balance is that party's.
+    this.applyPartyFilters(qb, query);
 
     const row = await qb.getRawOne<{ d: string; c: string }>();
     return round2(Number(row?.d ?? 0) - Number(row?.c ?? 0));
