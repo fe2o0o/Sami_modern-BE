@@ -55,6 +55,18 @@ export class GeneralLedgerQueryDto {
   @IsString()
   sourceType?: string;
 
+  /** Only entries that touch this customer (any line of the entry tagged with it). */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+
+  /** Only entries that touch this supplier (any line of the entry tagged with it). */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  supplierId?: string;
+
   /** Hide an entry and the reversal cancelling it when both fall in the range (balances unchanged). */
   @ApiPropertyOptional()
   @IsOptional()
