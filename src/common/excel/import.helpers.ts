@@ -4,6 +4,34 @@
  * value is missing/invalid, so import handlers stay declarative.
  */
 
+import type { EntityManager } from 'typeorm';
+
+/** Shared note for every importer's «الكود» column. */
+export const IMPORT_CODE_NOTE =
+  'اتركه فارغاً ليتولّد تلقائياً، أو اكتب الكود (مثلاً من نظامك القديم) ليُحفظ كما هو — يجب أن يكون فريداً';
+
+/**
+ * Find a linked record (branch, category, unit, brand…) by its CODE or its
+ * NAME, so import files can reference records whose codes were auto-generated.
+ * Code wins; a name shared by several records is rejected (write the code).
+ * Returns null for a blank value.
+ */
+export async function findByCodeOrName<T extends { id: string }>(
+  manager: EntityManager,
+  entity: new () => T,
+  value: string | null,
+  label: string,
+): Promise<T | null> {
+  if (!value) return null;
+  const repo = manager.getRepository(entity);
+  const byCode = await repo.findOne({ where: { code: value } as never });
+  if (byCode) return byCode;
+  const byName = await repo.find({ where: { name: value } as never, take: 2 });
+  if (byName.length === 1) return byName[0];
+  if (byName.length > 1) throw new Error(`يوجد أكثر من ${label} بالاسم «${value}» — اكتب الكود بدلاً من الاسم`);
+  throw new Error(`${label} «${value}» غير موجود (لا بالكود ولا بالاسم)`);
+}
+
 /** Required non-empty string. */
 export function str(value: unknown, label: string): string {
   const s = value === null || value === undefined ? '' : String(value).trim();

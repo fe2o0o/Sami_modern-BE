@@ -20,13 +20,13 @@ import { paginate } from '../../common/utils/pagination.util';
 import { ExcelService } from '../../common/excel/excel.service';
 import { ImportRegistry } from '../../common/excel/import.registry';
 import { ImportColumn, ImportResult, UploadedExcel } from '../../common/excel/excel.types';
-import { str, optStr, bool } from '../../common/excel/import.helpers';
+import { IMPORT_CODE_NOTE, findByCodeOrName, str, optStr, bool } from '../../common/excel/import.helpers';
 import { CodeSettingService } from '../code-setting/code-setting.service';
 
 const IMPORT_COLUMNS: ImportColumn[] = [
-  { field: 'code', header: 'الكود', example: 'TR-002', note: 'كود فريد للخزينة' },
+  { field: 'code', header: 'الكود', example: '', note: IMPORT_CODE_NOTE },
   { field: 'name', header: 'الاسم', required: true, example: 'خزينة فرع الإسكندرية' },
-  { field: 'branchCode', header: 'كود الفرع', required: true, example: 'BR-001', note: 'كود فرع موجود' },
+  { field: 'branchCode', header: 'الفرع', aliases: ['كود الفرع'], required: true, example: 'الفرع الرئيسي', note: 'كود أو اسم فرع موجود' },
   { field: 'accountCode', header: 'كود حساب النقدية', required: true, example: '1111001', note: 'حساب أصول/نقدية قابل للترحيل' },
   { field: 'isDefault', header: 'افتراضي للفرع', type: 'boolean', example: 'لا', note: 'نعم/لا' },
   { field: 'isActive', header: 'نشط', type: 'boolean', example: 'نعم', note: 'نعم/لا (افتراضي: نعم)' },
@@ -87,7 +87,7 @@ export class TreasuryService {
     const seen = new Set<string>();
     return this.excel.runImport(this.treasuryRepository.manager.connection, parsed, async (v, manager) => {
       const repo = manager.getRepository(Treasury);
-      const code = await this.codeSettings.resolveCode('treasury', optStr(v.code), manager);
+      const code = await this.codeSettings.resolveImportCode('treasury', optStr(v.code), manager);
       const key = code.toLowerCase();
       if (seen.has(key)) throw new Error(`الكود «${code}» مكرر داخل الملف`);
       seen.add(key);
@@ -95,9 +95,7 @@ export class TreasuryService {
         throw new Error(`كود الخزينة «${code}» مستخدم بالفعل`);
       }
 
-      const branchCode = str(v.branchCode, 'كود الفرع');
-      const branch = await manager.getRepository(Branch).findOne({ where: { code: branchCode } });
-      if (!branch) throw new Error(`الفرع بكود «${branchCode}» غير موجود`);
+      const branch = (await findByCodeOrName(manager, Branch, str(v.branchCode, 'الفرع'), 'الفرع'))!;
 
       const accountCode = str(v.accountCode, 'كود حساب النقدية');
       const account = await manager

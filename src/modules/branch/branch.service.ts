@@ -21,12 +21,12 @@ import { paginate } from '../../common/utils/pagination.util';
 import { ExcelService } from '../../common/excel/excel.service';
 import { ImportRegistry } from '../../common/excel/import.registry';
 import { ImportColumn, ImportResult, UploadedExcel } from '../../common/excel/excel.types';
-import { str, optStr, bool } from '../../common/excel/import.helpers';
+import { IMPORT_CODE_NOTE, str, optStr, bool } from '../../common/excel/import.helpers';
 import { CodeSettingService } from '../code-setting/code-setting.service';
 import { matchManagerEmployee, resolveManagerEmployee } from '../employee/employee-manager.util';
 
 const IMPORT_COLUMNS: ImportColumn[] = [
-  { field: 'code', header: 'الكود', example: 'BR-002', note: 'كود فريد للفرع' },
+  { field: 'code', header: 'الكود', example: '', note: IMPORT_CODE_NOTE },
   { field: 'name', header: 'الاسم', required: true, example: 'فرع الإسكندرية' },
   { field: 'managerName', header: 'اسم المدير', example: 'أحمد علي' },
   { field: 'phone', header: 'الهاتف', example: '0221000000' },
@@ -81,7 +81,7 @@ export class BranchService {
     const seen = new Set<string>();
     return this.excel.runImport(this.branchRepository.manager.connection, parsed, async (v, manager) => {
       const branchRepo = manager.getRepository(Branch);
-      const code = await this.codeSettings.resolveCode('branch', optStr(v.code), manager);
+      const code = await this.codeSettings.resolveImportCode('branch', optStr(v.code), manager);
       const key = code.toLowerCase();
       if (seen.has(key)) throw new Error(`الكود «${code}» مكرر داخل الملف`);
       seen.add(key);

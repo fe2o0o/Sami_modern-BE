@@ -33,7 +33,7 @@ import { paginate } from '../../common/utils/pagination.util';
 import { ExcelService } from '../../common/excel/excel.service';
 import { ImportRegistry } from '../../common/excel/import.registry';
 import { ImportColumn, ImportResult, UploadedExcel } from '../../common/excel/excel.types';
-import { str, optStr, optNum, bool, enumFromLabel } from '../../common/excel/import.helpers';
+import { IMPORT_CODE_NOTE, findByCodeOrName, str, optStr, optNum, bool, enumFromLabel } from '../../common/excel/import.helpers';
 import { assertNotReferenced, PRODUCT_REFERENCES } from '../../common/utils/reference-guard';
 
 import { categorySubtreeIds } from '../product-category/category-subtree.util';
@@ -51,13 +51,13 @@ const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 const SORTABLE = ['code', 'name', 'sellingPrice', 'createdAt'];
 
 const IMPORT_COLUMNS: ImportColumn[] = [
-  { field: 'code', header: 'الكود', example: 'P-001', note: 'كود فريد للمنتج' },
+  { field: 'code', header: 'الكود', example: '', note: IMPORT_CODE_NOTE },
   { field: 'name', header: 'الاسم', required: true, example: 'كرسي خشبي' },
   { field: 'barcode', header: 'الباركود', example: '6221000000001' },
   { field: 'nameEn', header: 'الاسم بالإنجليزية', example: 'Wooden Chair' },
-  { field: 'categoryCode', header: 'كود التصنيف', example: 'CAT-001', note: 'كود تصنيف موجود' },
-  { field: 'brandCode', header: 'كود العلامة', example: 'BR-001', note: 'كود علامة موجودة' },
-  { field: 'unitCode', header: 'كود الوحدة', example: 'PCS', note: 'كود وحدة قياس موجودة' },
+  { field: 'categoryCode', header: 'التصنيف', aliases: ['كود التصنيف'], example: 'غرف نوم', note: 'كود أو اسم تصنيف موجود' },
+  { field: 'brandCode', header: 'العلامة', aliases: ['كود العلامة'], example: '', note: 'كود أو اسم علامة موجودة' },
+  { field: 'unitCode', header: 'الوحدة', aliases: ['كود الوحدة'], example: 'قطعة', note: 'كود أو اسم وحدة قياس موجودة' },
   {
     field: 'productType',
     header: 'نوع المنتج',
@@ -115,7 +115,7 @@ export class ProductService {
     const seenBarcode = new Set<string>();
     return this.excel.runImport(this.dataSource, parsed, async (v, manager) => {
       const repo = manager.getRepository(Product);
-      const code = await this.codeSettings.resolveCode('product', optStr(v.code), manager);
+      const code = await this.codeSettings.resolveImportCode('product', optStr(v.code), manager);
       const codeKey = code.toLowerCase();
       if (seenCode.has(codeKey)) throw new Error(`الكود «${code}» مكرر داخل الملف`);
       seenCode.add(codeKey);
@@ -181,10 +181,7 @@ export class ProductService {
     code: string | null,
     label: string,
   ): Promise<string | null> {
-    if (!code) return null;
-    const row = await manager.getRepository(entity).findOne({ where: { code } as never });
-    if (!row) throw new Error(`${label} بكود «${code}» غير موجود`);
-    return row.id;
+    return (await findByCodeOrName(manager, entity, code, label))?.id ?? null;
   }
 
   // =========================================================

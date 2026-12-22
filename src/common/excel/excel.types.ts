@@ -7,6 +7,8 @@ export interface ImportColumn {
   field: string;
   /** Arabic header shown in the template + matched on import. */
   header: string;
+  /** Older header texts still accepted on import (templates downloaded before a rename). */
+  aliases?: string[];
   /** Default 'string'. */
   type?: ExcelCellType;
   /** Blank required cells become a per-row error. */
