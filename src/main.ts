@@ -44,6 +44,10 @@ async function bootstrap() {
     origin:
       corsOrigins === '*' ? true : corsOrigins.split(',').map((o) => o.trim()),
     credentials: true,
+    // The app and the API are on different hosts and every call carries a Bearer
+    // token, so the browser asks first (OPTIONS) — ~260 ms each on QC. Let it
+    // reuse that answer per URL for 2 hours (Chrome's cap). Origins are unchanged.
+    maxAge: 7200,
   });
 
   // =========================

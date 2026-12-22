@@ -49,6 +49,10 @@ export class Warehouse extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;
 
+  /** Cost center for stock adjustments (shortage / surplus) of this warehouse. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  costCenterId!: string | null;
+
   @Column({ type: 'text', nullable: true })
   notes!: string | null;
 

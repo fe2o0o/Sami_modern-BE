@@ -26,4 +26,8 @@ export class Department extends BaseEntity {
 
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;
+
+  /** Cost center the payroll of this department lands on (an employee's own center wins). */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  costCenterId!: string | null;
 }

@@ -15,6 +15,7 @@ export interface JournalLineInput {
   bankAccountId?: string | null;
   warehouseId?: string | null;
   productId?: string | null;
+  costCenterId?: string | null;
 }
 
 /** Minimal account shape the line validator needs. */
@@ -147,5 +148,6 @@ export function buildReversalLines(
     bankAccountId: line.bankAccountId ?? null,
     warehouseId: line.warehouseId ?? null,
     productId: line.productId ?? null,
+    costCenterId: line.costCenterId ?? null,
   }));
 }

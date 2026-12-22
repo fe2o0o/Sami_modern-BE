@@ -30,4 +30,8 @@ export class ManufacturingStage extends BaseEntity {
 
   @Column({ type: 'boolean', default: true })
   isActive!: boolean;
+
+  /** Cost center (workshop) the workers' wages of this stage are tagged with. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  costCenterId!: string | null;
 }

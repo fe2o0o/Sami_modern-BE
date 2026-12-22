@@ -1,3 +1,4 @@
+import { CostCenter } from '../cost-center/entities/cost-center.entity';
 import { PRODUCT_ACCOUNT_FIELDS, accountFitsRule } from '../accounting-setting/account-rule.check';
 import { productUnitCosts } from '../product/product-cost.util';
 import { ManufacturingStage } from '../manufacturing/entities/manufacturing-stage.entity';
@@ -166,6 +167,16 @@ export class LookupsService {
   }
 
   /** Active departments (HR). */
+  /** Active leaf cost centers ("code - name"), with their type for grouping. */
+  async costCenters(): Promise<(LookupItem & { type: string })[]> {
+    const rows = await this.employeeRepository.manager.getRepository(CostCenter).find({
+      where: { isActive: true, isHeader: false },
+      select: { id: true, code: true, name: true, nameEn: true, type: true },
+      order: { code: 'ASC' },
+    });
+    return rows.map((r) => ({ id: r.id, name: `${r.code} - ${r.name}`, nameEn: r.nameEn ? `${r.code} - ${r.nameEn}` : null, type: r.type }) as LookupItem & { type: string });
+  }
+
   async departments(): Promise<LookupItem[]> {
     const rows = await this.employeeRepository.manager.getRepository(Department).find({ where: { isActive: true }, order: { code: 'ASC' } });
     return rows.map((r) => ({ id: r.id, name: r.name, nameEn: r.nameEn ?? null }) as LookupItem);
@@ -305,16 +316,19 @@ export class LookupsService {
   }
 
   /** Active leaf accounts that can receive postings. */
-  async postingAccounts(): Promise<LookupItem[]> {
+  /** Active posting accounts; type + default cost center let forms ask for a center on revenue / expense lines. */
+  async postingAccounts(): Promise<(LookupItem & { accountType: string; defaultCostCenterId: string | null })[]> {
     const rows = await this.accountRepository.find({
       where: { allowPosting: true, isActive: true },
-      select: { id: true, accountCode: true, accountNameAr: true, accountNameEn: true },
+      select: { id: true, accountCode: true, accountNameAr: true, accountNameEn: true, accountType: true, defaultCostCenterId: true },
       order: { accountCode: 'ASC' },
     });
     return rows.map((r) => ({
       id: r.id,
       name: `${r.accountCode} - ${r.accountNameAr}`,
       nameEn: r.accountNameEn ? `${r.accountCode} - ${r.accountNameEn}` : null,
+      accountType: r.accountType,
+      defaultCostCenterId: r.defaultCostCenterId ?? null,
     }));
   }
 

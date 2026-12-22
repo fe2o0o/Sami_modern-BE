@@ -125,4 +125,17 @@ export class AccountingSetting extends BaseEntity {
   /** Equity account a fiscal year's net income is closed into when the year is closed. */
   @Column({ type: 'uuid', nullable: true })
   retainedEarningsAccountId!: string | null;
+
+  // ── Cost centers ───────────────────────────────────────
+  /** Center for in-house manufacturing orders (and a stage without its own center). */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  internalProductionCostCenterId!: string | null;
+
+  /** Center for manufacturing orders made by an outside factory. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  externalManufacturingCostCenterId!: string | null;
+
+  /** When on, every revenue / expense line must end up with a cost center. */
+  @Column({ type: 'boolean', default: false })
+  requireCostCenter!: boolean;
 }

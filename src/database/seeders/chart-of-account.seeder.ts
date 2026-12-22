@@ -41,6 +41,7 @@ const SUBTYPE_BY_CODE: Record<string, AccountSubType> = {
   '330000': AccountSubType.OPENING_BALANCE_EQUITY,
   // Revenue
   '410000': AccountSubType.SALES_REVENUE,
+  '420000': AccountSubType.OTHER_REVENUE,
   // Costs
   '510000': AccountSubType.COGS,
   // General & administrative expenses

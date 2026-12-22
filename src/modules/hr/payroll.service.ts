@@ -1,3 +1,4 @@
+import { employeeCostCenters } from '../cost-center/cost-center.rules';
 import { JournalEntryLine } from '../journal-entry/entities/journal-entry-line.entity';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Brackets, DataSource, EntityManager, In } from 'typeorm';
@@ -251,12 +252,15 @@ export class PayrollService {
 
       const label = `مسير رواتب ${run.branchName ?? ''} — ${monthLabel(run.periodMonth)}`;
       // signed per account: + debit / − credit (aggregated), employee-tagged lines separate
-      const agg = new Map<string, { amount: number; description: string }>();
-      const add = (accountId: string, amount: number, description: string) => {
-        const cur = agg.get(accountId) ?? { amount: 0, description };
+      // Expense lines are split per cost center (the employee's, else the department's).
+      const agg = new Map<string, { accountId: string; costCenterId: string | null; amount: number; description: string }>();
+      const add = (accountId: string, amount: number, description: string, costCenterId: string | null = null) => {
+        const key = `${accountId}|${costCenterId ?? ''}`;
+        const cur = agg.get(key) ?? { accountId, costCenterId, amount: 0, description };
         cur.amount = round2(cur.amount + amount);
-        agg.set(accountId, cur);
+        agg.set(key, cur);
       };
+      const centerOf = await employeeCostCenters([...new Set(lines.map((l) => l.employeeId))], manager);
       const perEmployee: JournalLineInput[] = [];
       let commissions = 0; // accrued (calculated) — clears the commissions payable
       let commissionDiff = 0; // manual amount − accrued — commission expense
@@ -264,7 +268,7 @@ export class PayrollService {
         for (const c of l.components ?? []) {
           if (!c.amount) continue;
           if (c.componentType === PayComponentType.EARNING) {
-            add(c.accountId ?? settings.salariesExpenseAccountId, c.amount, `رواتب وبدلات — ${label}`);
+            add(c.accountId ?? settings.salariesExpenseAccountId, c.amount, `رواتب وبدلات — ${label}`, centerOf.get(l.employeeId) ?? null);
           } else {
             const acc = c.accountId ?? settings.payrollDeductionsAccountId;
             if (!acc) throw new BadRequestException(`حساب استقطاعات الرواتب (ضرائب وتأمينات) غير محدد في إعدادات المحاسبة — مطلوب لبند «${c.name}»`);
@@ -272,7 +276,7 @@ export class PayrollService {
           }
         }
         for (const a of l.adjustments ?? []) {
-          add(settings.salariesExpenseAccountId, a.kind === PayrollAdjustmentKind.BONUS ? a.amount : -a.amount, `رواتب ومكافآت وجزاءات — ${label}`);
+          add(settings.salariesExpenseAccountId, a.kind === PayrollAdjustmentKind.BONUS ? a.amount : -a.amount, `رواتب ومكافآت وجزاءات — ${label}`, centerOf.get(l.employeeId) ?? null);
         }
         const accrued = this.accruedCommission(l);
         commissions = round2(commissions + accrued);
@@ -307,9 +311,9 @@ export class PayrollService {
         add(settings.commissionExpenseAccountId, commissionDiff, `فرق تعديل العمولات يدوياً — ${label}`);
       }
       const journalLines: JournalLineInput[] = [];
-      for (const [accountId, v] of agg) {
+      for (const v of agg.values()) {
         if (Math.abs(v.amount) < 0.005) continue;
-        journalLines.push({ accountId, debit: v.amount > 0 ? v.amount : 0, credit: v.amount < 0 ? -v.amount : 0, description: v.description });
+        journalLines.push({ accountId: v.accountId, debit: v.amount > 0 ? v.amount : 0, credit: v.amount < 0 ? -v.amount : 0, description: v.description, costCenterId: v.costCenterId });
       }
       journalLines.push(...perEmployee);
 

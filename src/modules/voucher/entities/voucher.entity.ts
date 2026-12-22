@@ -66,6 +66,10 @@ export class Voucher extends BaseEntity {
   @Column({ type: 'decimal', precision: 18, scale: 2, default: 0, transformer: numericTransformer })
   amount!: number;
 
+  /** ACCOUNT voucher on a revenue / expense account: who spent / earned it. */
+  @Column({ type: 'uuid', nullable: true })
+  costCenterId!: string | null;
+
   @Column({ type: 'uuid' })
   fiscalYearId!: string;
 

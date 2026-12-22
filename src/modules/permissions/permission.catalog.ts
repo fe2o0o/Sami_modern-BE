@@ -284,6 +284,12 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
         actions: [A.VIEW, A.CREATE, A.EDIT, A.POST],
       },
       { module: 'chart_of_accounts', labelAr: 'شجرة الحسابات', actions: CRUD },
+      { module: 'cost_centers', labelAr: 'مراكز التكلفة', actions: CRUD },
+      {
+        module: 'cost_allocation',
+        labelAr: 'توزيع المصاريف على مراكز التكلفة',
+        actions: DOC,
+      },
       {
         module: 'accounting_settings',
         labelAr: 'إعدادات المحاسبة',
@@ -344,6 +350,11 @@ export const PERMISSION_CATALOG: PermissionGroupDef[] = [
       {
         module: 'report_treasury',
         labelAr: 'تقرير الخزائن',
+        actions: [A.VIEW],
+      },
+      {
+        module: 'report_cost_centers',
+        labelAr: 'تقارير مراكز التكلفة',
         actions: [A.VIEW],
       },
       {

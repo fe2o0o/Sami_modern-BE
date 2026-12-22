@@ -35,6 +35,10 @@ export class AccountingSettingSeeder implements Seeder {
       | 'manufacturingWagesPayableAccountId'
       | 'payrollDeductionsAccountId'
       | 'openingBalanceEquityAccountId'
+      | 'retainedEarningsAccountId'
+      | 'purchaseExpensesClearingAccountId'
+      | 'stockAuditShortageAccountId'
+      | 'stockAuditSurplusAccountId'
     >,
     string
   > = {
@@ -59,6 +63,13 @@ export class AccountingSettingSeeder implements Seeder {
     manufacturingWagesPayableAccountId: '234000',
     payrollDeductionsAccountId: '233000',
     openingBalanceEquityAccountId: '330000',
+    retainedEarningsAccountId: '320000',
+    purchaseExpensesClearingAccountId: '138000',
+    stockAuditShortageAccountId: '612000',
+    stockAuditSurplusAccountId: '420000',
+    // manufacturingFeeAccountId stays empty on purpose: in-house orders carry no
+    // fee and a factory's fee goes to supplier control; the field only serves
+    // legacy in-house orders whose fee was booked before that rule.
   };
 
   async run(dataSource: DataSource): Promise<void> {

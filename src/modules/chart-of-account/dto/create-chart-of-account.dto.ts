@@ -64,6 +64,12 @@ export class CreateChartOfAccountDto {
   @IsBoolean({ message: 'قيمة «يتطلب اختيار الموظف» يجب أن تكون منطقية' })
   requiresEmployee?: boolean;
 
+  /** Revenue / expense accounts only: the cost center its lines get by default. */
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @IsOptional()
+  @IsUUID('4', { message: 'مركز التكلفة الافتراضي غير صحيح' })
+  defaultCostCenterId?: string | null;
+
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean({ message: 'حالة التفعيل يجب أن تكون قيمة منطقية' })

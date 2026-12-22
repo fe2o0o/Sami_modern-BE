@@ -71,6 +71,10 @@ export class Employee extends BaseEntity {
   @Column({ type: 'varchar', length: 36, nullable: true })
   departmentId!: string | null;
 
+  /** Cost center for this employee's payroll — overrides the department's. */
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  costCenterId!: string | null;
+
   @ManyToOne(() => JobGrade, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'job_grade_id' })
   jobGrade!: JobGrade | null;

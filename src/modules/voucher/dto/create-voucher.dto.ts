@@ -36,6 +36,11 @@ export class CreateVoucherDto {
   @IsUUID('4', { message: 'يجب اختيار الحساب' })
   accountId?: string | null;
 
+  @ApiPropertyOptional({ format: 'uuid', description: 'مركز التكلفة — لسند على حساب إيرادات/مصروفات' })
+  @IsOptional()
+  @IsUUID('4', { message: 'مركز التكلفة غير صحيح' })
+  costCenterId?: string | null;
+
   @ApiProperty({ enum: VoucherPaymentMethod })
   @IsEnum(VoucherPaymentMethod, { message: 'طريقة الدفع غير صحيحة' })
   paymentMethod!: VoucherPaymentMethod;

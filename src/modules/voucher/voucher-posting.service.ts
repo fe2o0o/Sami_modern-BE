@@ -439,10 +439,11 @@ export class VoucherPostingService {
   }
 
   /** The party of the control-account line (none for an ACCOUNT voucher). */
-  private partyDims(voucher: Voucher): Pick<JournalLineInput, 'customerId' | 'supplierId'> {
+  private partyDims(voucher: Voucher): Pick<JournalLineInput, 'customerId' | 'supplierId' | 'costCenterId'> {
     if (voucher.partyType === VoucherPartyType.CUSTOMER) return { customerId: voucher.partyId };
     if (voucher.partyType === VoucherPartyType.SUPPLIER) return { supplierId: voucher.partyId };
-    return {};
+    // ACCOUNT voucher: the center chosen on it (else the account's default, filled by the journal engine).
+    return { costCenterId: voucher.costCenterId ?? null };
   }
 
   private resolveControlAccount(voucher: Voucher, settings: AccountingSetting): string {

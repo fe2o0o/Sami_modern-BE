@@ -1,3 +1,4 @@
+import { CostCenter } from '../cost-center/entities/cost-center.entity';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
@@ -434,6 +435,15 @@ export class ManufacturingStageService {
     const costAcc = product.inventoryAccountId ?? settings.finishedGoodsInventoryAccountId;
     if (!costAcc) throw new BadRequestException(missingAccountMessage('inventory', product.name));
 
+    // The stage's workshop center tags the wage loaded into the product (the order's
+    // internal-production center applies when the stage has none or it is unusable).
+    const stageCenter = stage.stageId
+      ? ((await manager.getRepository(ManufacturingStage).findOne({ where: { id: stage.stageId }, select: { id: true, costCenterId: true } }))?.costCenterId ?? null)
+      : null;
+    const usableCenter = stageCenter
+      ? await manager.getRepository(CostCenter).exists({ where: { id: stageCenter, isActive: true, isHeader: false } })
+      : false;
+
     const date = businessToday();
     const { fiscalYear, period } = await this.postingContext(date, manager);
     const ref = `أمر تصنيع ${order.orderNumber ?? ''}`;
@@ -449,7 +459,7 @@ export class ManufacturingStageService {
         branchId: order.branchId,
         description: `${what} — ${ref} — ${order.productName ?? ''}`,
         lines: [
-          { accountId: costAcc, debit: amount, credit: 0, productId: order.productId, description: `تحميل ${what} على تكلفة ${order.productName ?? 'المنتج'} — ${ref}` },
+          { accountId: costAcc, debit: amount, credit: 0, productId: order.productId, costCenterId: usableCenter ? stageCenter : null, description: `تحميل ${what} على تكلفة ${order.productName ?? 'المنتج'} — ${ref}` },
           // One credit per worker: his rate × quantity, on his own subledger.
           ...workers
             .filter((w) => w.wageAmount > 0)

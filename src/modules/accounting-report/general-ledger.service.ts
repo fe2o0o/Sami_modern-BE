@@ -21,6 +21,8 @@ export interface GeneralLedgerMovement {
   /** The document behind the entry (for a link to it). */
   sourceId: string | null;
   sourceNumber: string | null;
+  costCenterId: string | null;
+  costCenterName: string | null;
   /** The customer / supplier the entry is about (both on a direct transfer: customer paid supplier). */
   customerName: string | null;
   supplierName: string | null;
@@ -122,6 +124,9 @@ export class GeneralLedgerService {
       .addSelect('l.debit', 'debit')
       .addSelect('l.credit', 'credit')
       .addSelect('l.description', 'lineDescription')
+      .addSelect('l.costCenterId', 'costCenterId')
+      .addSelect("CONCAT(cc.code, ' - ', cc.name)", 'costCenterName')
+      .leftJoin('cost_centers', 'cc', 'cc.id = l.cost_center_id')
       // The line's own party first, else the party any other line of the entry is tagged with.
       .addSelect(
         `COALESCE((SELECT c.name FROM customers c WHERE c.id = l.customer_id), (SELECT MAX(c2.name) FROM journal_entry_lines x JOIN customers c2 ON c2.id = x.customer_id WHERE x.journal_entry_id = je.id AND x.deleted_at IS NULL))`,
@@ -147,6 +152,8 @@ export class GeneralLedgerService {
         debit: string;
         credit: string;
         lineDescription: string | null;
+        costCenterId: string | null;
+        costCenterName: string | null;
         customerName: string | null;
         supplierName: string | null;
       }>();
@@ -165,6 +172,8 @@ export class GeneralLedgerService {
       sourceType: r.sourceType,
       sourceId: r.sourceId ?? null,
       sourceNumber: r.sourceNumber,
+      costCenterId: r.costCenterId ?? null,
+      costCenterName: r.costCenterName ?? null,
       customerName: r.customerName ?? null,
       supplierName: r.supplierName ?? null,
       debit: round2(Number(r.debit)),
@@ -217,6 +226,9 @@ export class GeneralLedgerService {
       qb.andWhere('l.branchId = :branchId', { branchId: query.branchId });
     }
     applyBranchScope(qb, 'l.branchId', query.branchScope ?? null);
+    if (query.costCenterId) {
+      qb.andWhere('l.costCenterId = :costCenterId', { costCenterId: query.costCenterId });
+    }
     this.applyPartyFilters(qb, query);
     // One source, or several separated by commas.
     const sourceTypes = (query.sourceType ?? '').split(',').map((v) => v.trim()).filter(Boolean);
@@ -269,6 +281,10 @@ export class GeneralLedgerService {
       qb.andWhere('l.branchId = :branchId', { branchId: query.branchId });
     }
     applyBranchScope(qb, 'l.branchId', query.branchScope ?? null);
+    // Filtered by center: the opening is that center's balance on the account.
+    if (query.costCenterId) {
+      qb.andWhere('l.costCenterId = :costCenterId', { costCenterId: query.costCenterId });
+    }
     // A party filter narrows the opening too, so the running balance is that party's.
     this.applyPartyFilters(qb, query);
 
