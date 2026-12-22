@@ -9,11 +9,11 @@ import { CodeSettingService } from '../code-setting/code-setting.service';
 import { ExcelService } from '../../common/excel/excel.service';
 import { ImportRegistry } from '../../common/excel/import.registry';
 import { ImportColumn, ImportResult, UploadedExcel } from '../../common/excel/excel.types';
-import { str, optStr, bool } from '../../common/excel/import.helpers';
+import { IMPORT_CODE_NOTE, str, optStr, bool } from '../../common/excel/import.helpers';
 import { assertNotReferenced, UNIT_REFERENCES } from '../../common/utils/reference-guard';
 
 const IMPORT_COLUMNS: ImportColumn[] = [
-  { field: 'code', header: 'الكود', example: 'PCS', note: 'كود فريد للوحدة' },
+  { field: 'code', header: 'الكود', example: '', note: IMPORT_CODE_NOTE },
   { field: 'name', header: 'الاسم', required: true, example: 'قطعة' },
   { field: 'nameEn', header: 'الاسم بالإنجليزية', example: 'Piece' },
   { field: 'symbol', header: 'الرمز', example: 'pcs' },
@@ -58,7 +58,7 @@ export class UnitService extends BaseCrudService<Unit> {
     const parsed = await this.excel.parse(file, IMPORT_COLUMNS);
     const seen = new Set<string>();
     return this.excel.runImport(this.dataSource, parsed, async (v, manager) => {
-      const code = await this.codeSettings.resolveCode('unit', optStr(v.code), manager);
+      const code = await this.codeSettings.resolveImportCode('unit', optStr(v.code), manager);
       const key = code.toLowerCase();
       if (seen.has(key)) throw new Error(`الكود «${code}» مكرر داخل الملف`);
       seen.add(key);

@@ -151,4 +151,23 @@ export class CodeSettingService {
     if (!code) throw new BadRequestException('الكود مطلوب');
     return code;
   }
+
+  /**
+   * Code for an Excel-imported record: a code written in the file is kept as is
+   * (e.g. codes carried over from the client's previous system — the caller
+   * still checks uniqueness), a blank one is generated when auto-generation is
+   * on, and required when it's off. The counter skips codes already taken, so
+   * kept codes never collide with later generated ones.
+   */
+  async resolveImportCode(
+    entityKey: string,
+    provided: string | null | undefined,
+    manager: EntityManager,
+  ): Promise<string> {
+    const code = (provided ?? '').trim();
+    if (code) return code;
+    const generated = await this.generateCode(entityKey, manager);
+    if (generated) return generated;
+    throw new BadRequestException('الكود مطلوب (الترقيم التلقائي متوقف لهذا الكيان)');
+  }
 }

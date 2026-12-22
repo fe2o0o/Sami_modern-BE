@@ -17,14 +17,14 @@ import { paginate } from '../../common/utils/pagination.util';
 import { ExcelService } from '../../common/excel/excel.service';
 import { ImportRegistry } from '../../common/excel/import.registry';
 import { ImportColumn, ImportResult, UploadedExcel } from '../../common/excel/excel.types';
-import { str, optStr, bool, enumFromLabel } from '../../common/excel/import.helpers';
+import { IMPORT_CODE_NOTE, findByCodeOrName, str, optStr, bool, enumFromLabel } from '../../common/excel/import.helpers';
 import { CodeSettingService } from '../code-setting/code-setting.service';
 import { matchManagerEmployee, resolveManagerEmployee } from '../employee/employee-manager.util';
 
 const IMPORT_COLUMNS: ImportColumn[] = [
-  { field: 'code', header: 'الكود', example: 'WH-010', note: 'كود فريد للمخزن' },
+  { field: 'code', header: 'الكود', example: '', note: IMPORT_CODE_NOTE },
   { field: 'name', header: 'الاسم', required: true, example: 'المخزن الرئيسي' },
-  { field: 'branchCode', header: 'كود الفرع', example: 'BR-001', note: 'كود فرع موجود (اختياري — اتركه فارغاً لمخزن بدون فرع)' },
+  { field: 'branchCode', header: 'الفرع', aliases: ['كود الفرع'], example: 'الفرع الرئيسي', note: 'كود أو اسم فرع موجود (اختياري — اتركه فارغاً لمخزن بدون فرع)' },
   { field: 'type', header: 'النوع', example: 'مخزن', note: 'مخزن / معرض / إنتاج / عبور (افتراضي: مخزن)' },
   { field: 'managerName', header: 'اسم المسؤول', example: 'محمد سعيد' },
   { field: 'phone', header: 'الهاتف', example: '0221000000' },
@@ -69,7 +69,7 @@ export class WarehouseService {
     const seen = new Set<string>();
     return this.excel.runImport(this.warehouseRepository.manager.connection, parsed, async (v, manager) => {
       const repo = manager.getRepository(Warehouse);
-      const code = await this.codeSettings.resolveCode('warehouse', optStr(v.code), manager);
+      const code = await this.codeSettings.resolveImportCode('warehouse', optStr(v.code), manager);
       const key = code.toLowerCase();
       if (seen.has(key)) throw new Error(`الكود «${code}» مكرر داخل الملف`);
       seen.add(key);
@@ -81,9 +81,7 @@ export class WarehouseService {
       const branchCode = optStr(v.branchCode);
       let branchId: string | null = null;
       if (branchCode) {
-        const branch = await manager.getRepository(Branch).findOne({ where: { code: branchCode } });
-        if (!branch) throw new Error(`الفرع بكود «${branchCode}» غير موجود`);
-        branchId = branch.id;
+        branchId = (await findByCodeOrName(manager, Branch, branchCode, 'الفرع'))!.id;
       }
 
       const isDefault = bool(v.isDefault, false);

@@ -20,16 +20,16 @@ import { paginate } from '../../common/utils/pagination.util';
 import { ExcelService } from '../../common/excel/excel.service';
 import { ImportRegistry } from '../../common/excel/import.registry';
 import { ImportColumn, ImportResult, UploadedExcel } from '../../common/excel/excel.types';
-import { str, optStr, bool } from '../../common/excel/import.helpers';
+import { IMPORT_CODE_NOTE, findByCodeOrName, str, optStr, bool } from '../../common/excel/import.helpers';
 import { CodeSettingService } from '../code-setting/code-setting.service';
 
 const IMPORT_COLUMNS: ImportColumn[] = [
-  { field: 'code', header: 'الكود', example: 'BNK-002', note: 'كود فريد للحساب البنكي' },
+  { field: 'code', header: 'الكود', example: '', note: IMPORT_CODE_NOTE },
   { field: 'bankName', header: 'اسم البنك', required: true, example: 'البنك الأهلي' },
   { field: 'accountName', header: 'اسم الحساب', required: true, example: 'اسم الشركة' },
   { field: 'accountNumber', header: 'رقم الحساب', example: '1234567890' },
   { field: 'iban', header: 'الآيبان', example: 'EG380000000000000001234567890' },
-  { field: 'branchCodes', header: 'أكواد الفروع', example: 'BR-001,BR-002', note: 'أكواد فروع مفصولة بفاصلة. اتركها فارغة ليكون متاحًا لكل الفروع' },
+  { field: 'branchCodes', header: 'الفروع', aliases: ['أكواد الفروع'], example: '', note: 'أكواد أو أسماء فروع مفصولة بفاصلة (,). اتركها فارغة ليكون متاحًا لكل الفروع' },
   { field: 'accountCode', header: 'كود الحساب البنكي (GL)', required: true, example: '111300', note: 'حساب أصول/بنك قابل للترحيل' },
   { field: 'currencyCode', header: 'العملة', example: 'EGP', note: 'افتراضي: EGP' },
   { field: 'isActive', header: 'نشط', type: 'boolean', example: 'نعم', note: 'نعم/لا (افتراضي: نعم)' },
@@ -95,7 +95,7 @@ export class BankAccountService {
     const seen = new Set<string>();
     return this.excel.runImport(this.bankRepository.manager.connection, parsed, async (v, manager) => {
       const repo = manager.getRepository(BankAccount);
-      const code = await this.codeSettings.resolveCode('bank_account', optStr(v.code), manager);
+      const code = await this.codeSettings.resolveImportCode('bank_account', optStr(v.code), manager);
       const key = code.toLowerCase();
       if (seen.has(key)) throw new Error(`الكود «${code}» مكرر داخل الملف`);
       seen.add(key);
@@ -106,14 +106,12 @@ export class BankAccountService {
       // Optional comma-separated branch codes. Empty = available to all branches.
       const branchCodesRaw = optStr(v.branchCodes) ?? '';
       const branchCodes = branchCodesRaw
-        .split(',')
+        .split(/[,،]/)
         .map((c) => c.trim())
         .filter(Boolean);
       const branches: Branch[] = [];
       for (const branchCode of branchCodes) {
-        const branch = await manager.getRepository(Branch).findOne({ where: { code: branchCode } });
-        if (!branch) throw new Error(`الفرع بكود «${branchCode}» غير موجود`);
-        branches.push(branch);
+        branches.push((await findByCodeOrName(manager, Branch, branchCode, 'الفرع'))!);
       }
 
       const accountCode = str(v.accountCode, 'كود الحساب البنكي (GL)');

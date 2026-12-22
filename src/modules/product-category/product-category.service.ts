@@ -15,7 +15,7 @@ import { UpdateProductCategoryDto } from './dto/update-product-category.dto';
 import { ExcelService } from '../../common/excel/excel.service';
 import { ImportRegistry } from '../../common/excel/import.registry';
 import { ImportColumn, ImportResult, UploadedExcel } from '../../common/excel/excel.types';
-import { str, optStr, bool } from '../../common/excel/import.helpers';
+import { IMPORT_CODE_NOTE, findByCodeOrName, str, optStr, bool } from '../../common/excel/import.helpers';
 import { CodeSettingService } from '../code-setting/code-setting.service';
 
 /** ProductCategory node with its nested children (tree response). */
@@ -32,10 +32,10 @@ export interface CategorySummary {
 }
 
 const IMPORT_COLUMNS: ImportColumn[] = [
-  { field: 'code', header: 'الكود', example: 'CAT-001', note: 'كود فريد للتصنيف' },
+  { field: 'code', header: 'الكود', example: '', note: IMPORT_CODE_NOTE },
   { field: 'name', header: 'الاسم', required: true, example: 'غرف نوم' },
   { field: 'nameEn', header: 'الاسم بالإنجليزية', example: 'Bedrooms' },
-  { field: 'parentCode', header: 'كود التصنيف الأب', example: '', note: 'اتركه فارغاً للتصنيف الرئيسي. يجب أن يظهر صف الأب قبل أبنائه.' },
+  { field: 'parentCode', header: 'التصنيف الأب', aliases: ['كود التصنيف الأب'], example: '', note: 'كود أو اسم التصنيف الأب — اتركه فارغاً للتصنيف الرئيسي. يجب أن يظهر صف الأب قبل أبنائه.' },
   { field: 'description', header: 'الوصف', example: '' },
   { field: 'isActive', header: 'نشط', type: 'boolean', example: 'نعم', note: 'نعم/لا (افتراضي: نعم)' },
 ];
@@ -74,7 +74,7 @@ export class ProductCategoryService {
     const seen = new Set<string>();
     return this.excel.runImport(this.dataSource, parsed, async (v, manager) => {
       const repo = manager.getRepository(ProductCategory);
-      const code = await this.codeSettings.resolveCode('product_category', optStr(v.code), manager);
+      const code = await this.codeSettings.resolveImportCode('product_category', optStr(v.code), manager);
       const key = code.toLowerCase();
       if (seen.has(key)) throw new Error(`الكود «${code}» مكرر داخل الملف`);
       seen.add(key);
@@ -86,12 +86,10 @@ export class ProductCategoryService {
       let level = 1;
       const parentCode = optStr(v.parentCode);
       if (parentCode) {
-        const parent = await repo.findOne({ where: { code: parentCode } });
-        if (!parent) {
-          throw new Error(
-            `التصنيف الأب بكود «${parentCode}» غير موجود — تأكد أنه مُدرج قبل هذا الصف في الملف`,
-          );
-        }
+        const parent = await findByCodeOrName(manager, ProductCategory, parentCode, 'التصنيف الأب').catch((e: Error) => {
+          throw new Error(`${e.message} — تأكد أنه مُدرج قبل هذا الصف في الملف`);
+        });
+        if (!parent) throw new Error('التصنيف الأب مطلوب');
         parentId = parent.id;
         level = parent.level + 1;
       }

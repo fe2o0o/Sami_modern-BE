@@ -159,7 +159,7 @@ export class ExcelService {
     const fieldByCol = new Map<number, ImportColumn>();
     headerRow.eachCell((cell, col) => {
       const text = this.cellText(cell.value).replace(/\*+$/, '').trim();
-      const match = columns.find((c) => c.header === text);
+      const match = columns.find((c) => c.header === text || c.aliases?.includes(text));
       if (match) fieldByCol.set(col, match);
     });
 
